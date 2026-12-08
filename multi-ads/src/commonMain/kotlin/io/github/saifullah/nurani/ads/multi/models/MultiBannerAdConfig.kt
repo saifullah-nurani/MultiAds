@@ -1,12 +1,10 @@
 package io.github.saifullah.nurani.ads.multi.models
 
 import androidx.compose.runtime.Immutable
-import io.github.saifullah.nurani.ads.core.AdFailedRetryRule
 import io.github.saifullah.nurani.ads.core.AdLogger
 import io.github.saifullah.nurani.ads.core.AdSize
 import io.github.saifullah.nurani.ads.core.BannerAd
 import io.github.saifullah.nurani.ads.core.BannerAdListener
-import io.github.saifullah.nurani.ads.core.exponentialRetry
 
 @Immutable
 data class MultiBannerAdConfig internal constructor(
@@ -14,7 +12,6 @@ data class MultiBannerAdConfig internal constructor(
     val expandWhenReady: Boolean,
     val animateExpansion: Boolean,
     val adSize: BannerAd<AdSize>,
-    val adFailedAdRetryRule: AdFailedRetryRule,
     val adLogger: AdLogger?,
     val adListener: BannerAdListener?,
     val tag: String?
@@ -29,7 +26,6 @@ class MultiBannerAdConfigBuilder internal constructor() {
     var expandWhenReady: Boolean = false
     var animateExpansion: Boolean = true
     var adSize: BannerAd<AdSize> = BannerAd.Fixed(AdSize.BANNER)
-    var adFailedAdRetryRule: AdFailedRetryRule = exponentialRetry()
     var adLogger: AdLogger? = null
     var adListener: BannerAdListener? = null
     var tag: String? = null
@@ -40,7 +36,6 @@ class MultiBannerAdConfigBuilder internal constructor() {
             expandWhenReady = expandWhenReady,
             animateExpansion = animateExpansion,
             adSize = adSize,
-            adFailedAdRetryRule = adFailedAdRetryRule,
             adLogger = adLogger,
             adListener = adListener,
             tag = tag

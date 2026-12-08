@@ -2,102 +2,97 @@ package io.github.saifullah.nurani.ads.multi.compose
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.LifecycleStartEffect
-import io.github.saifullah.nurani.ads.core.AdConfig
-import io.github.saifullah.nurani.ads.core.AdLoadCallback
 import io.github.saifullah.nurani.ads.core.AdContentCallback
+import io.github.saifullah.nurani.ads.core.AdLoadCallback
+import io.github.saifullah.nurani.ads.core.AdLogger
 import io.github.saifullah.nurani.ads.core.compose.LocalPlatformContext
+import io.github.saifullah.nurani.ads.core.compose.PlatformContext
+import io.github.saifullah.nurani.ads.multi.MultiFullScreenAd
 import io.github.saifullah.nurani.ads.multi.MultiInterstitialAd
 import io.github.saifullah.nurani.ads.multi.MultiRewardedAd
+import io.github.saifullah.nurani.ads.multi.MultiRewardedInterstitialAd
 import io.github.saifullah.nurani.ads.multi.models.MultiAdContentCallback
 import io.github.saifullah.nurani.ads.multi.models.MultiAdLoadCallback
-import io.github.saifullah.nurani.ads.multi.models.MultiAdsConfig
 import io.github.saifullah.nurani.ads.multi.models.WaterfallConfig
 
+/**
+ * Keeps one ad object for the lifetime of this composition. Recomposition never creates a new ad
+ * or starts a new request; a changed [waterfallConfig] or callback is applied in place (a new
+ * config takes effect from the next load).
+ */
+@Composable
+private fun <T : MultiFullScreenAd> rememberMultiFullScreenAd(
+    factory: (PlatformContext) -> T,
+    waterfallConfig: WaterfallConfig,
+    testModeEnabled: Boolean,
+    tag: String?,
+    adLogger: AdLogger?,
+    initialLoad: Boolean,
+    immersiveModeEnabled: Boolean,
+    adLoadCallback: AdLoadCallback?,
+    adContentCallback: AdContentCallback?,
+    multiAdLoadCallback: MultiAdLoadCallback?,
+    multiAdContentCallback: MultiAdContentCallback?,
+    extra: (T) -> Unit = {},
+): T {
+    val context = LocalPlatformContext.current
+    val ad = remember { factory(context) }
+
+    fun apply() {
+        ad.waterfallConfig = waterfallConfig
+        ad.testModeEnabled = testModeEnabled
+        ad.tag = tag
+        ad.adLogger = adLogger
+        ad.isImmersiveModeEnabled = immersiveModeEnabled
+        ad.setAdLoadCallback(adLoadCallback)
+        ad.setAdContentCallback(adContentCallback)
+        ad.setMultiAdLoadCallback(multiAdLoadCallback)
+        ad.setMultiAdContentCallback(multiAdContentCallback)
+        extra(ad)
+    }
+
+    SideEffect { apply() }
+
+    LifecycleStartEffect(ad) {
+        ad.onStart()
+        onStopOrDispose { ad.onStop() }
+    }
+
+    DisposableEffect(ad) {
+        apply()
+        if (initialLoad) ad.loadAd()
+        onDispose { ad.destroy() }
+    }
+
+    return ad
+}
+
 @Composable
 fun rememberMultiInterstitialAd(
     waterfallConfig: WaterfallConfig,
     testModeEnabled: Boolean = false,
     tag: String? = null,
-    requestConfig: AdConfig = AdConfig.default,
+    adLogger: AdLogger? = null,
     initialLoad: Boolean = true,
     immersiveModeEnabled: Boolean = true,
     adLoadCallback: AdLoadCallback? = null,
     adContentCallback: AdContentCallback? = null,
     multiAdLoadCallback: MultiAdLoadCallback? = null,
     multiAdContentCallback: MultiAdContentCallback? = null
-): MultiInterstitialAd {
-    val context = LocalPlatformContext.current
-    val adState = remember(waterfallConfig, requestConfig) {
-        MultiInterstitialAd(context).apply {
-            this.waterfallConfig = waterfallConfig
-            this.testModeEnabled = testModeEnabled
-            this.tag = tag
-            this.isImmersiveModeEnabled = immersiveModeEnabled
-            this.requestConfig = requestConfig
-        }
-    }
-
-    LifecycleStartEffect(adState) {
-        adState.onStart()
-        onStopOrDispose { adState.onStop() }
-    }
-
-    SideEffect {
-        adState.setAdLoadCallback(adLoadCallback)
-        adState.setAdContentCallback(adContentCallback)
-        adState.setMultiAdLoadCallback(multiAdLoadCallback)
-        adState.setMultiAdContentCallback(multiAdContentCallback)
-    }
-
-    DisposableEffect(adState) {
-        adState.setAdLoadCallback(adLoadCallback)
-        adState.setAdContentCallback(adContentCallback)
-        adState.setMultiAdLoadCallback(multiAdLoadCallback)
-        adState.setMultiAdContentCallback(multiAdContentCallback)
-        if (initialLoad && !adState.isAdAvailable && !adState.isAdLoading) {
-            adState.loadAd()
-        }
-        onDispose {
-            adState.destroy()
-        }
-    }
-
-    return adState
-}
-
-@Composable
-fun rememberMultiInterstitialAd(
-    multiAdsConfig: MultiAdsConfig,
-    initialLoad: Boolean = true,
-    immersiveModeEnabled: Boolean = true,
-    adLoadCallback: AdLoadCallback? = null,
-    adContentCallback: AdContentCallback? = null,
-    multiAdLoadCallback: MultiAdLoadCallback? = null,
-    multiAdContentCallback: MultiAdContentCallback? = null
-): MultiInterstitialAd {
-    return rememberMultiInterstitialAd(
-        waterfallConfig = multiAdsConfig.waterfallConfig ?: error("waterfallConfig is required"),
-        testModeEnabled = multiAdsConfig.adConfig.isTestModeEnabled,
-        tag = multiAdsConfig.adConfig.tag,
-        requestConfig = multiAdsConfig.adConfig,
-        initialLoad = initialLoad,
-        immersiveModeEnabled = immersiveModeEnabled,
-        adLoadCallback = adLoadCallback,
-        adContentCallback = adContentCallback,
-        multiAdLoadCallback = multiAdLoadCallback,
-        multiAdContentCallback = multiAdContentCallback
-    )
-}
+): MultiInterstitialAd = rememberMultiFullScreenAd(
+    ::MultiInterstitialAd, waterfallConfig, testModeEnabled, tag, adLogger, initialLoad,
+    immersiveModeEnabled, adLoadCallback, adContentCallback, multiAdLoadCallback, multiAdContentCallback
+)
 
 @Composable
 fun rememberMultiRewardedAd(
     waterfallConfig: WaterfallConfig,
     testModeEnabled: Boolean = false,
     tag: String? = null,
-    requestConfig: AdConfig = AdConfig.default,
+    adLogger: AdLogger? = null,
     initialLoad: Boolean = true,
     immersiveModeEnabled: Boolean = true,
     adLoadCallback: AdLoadCallback? = null,
@@ -105,55 +100,17 @@ fun rememberMultiRewardedAd(
     multiAdLoadCallback: MultiAdLoadCallback? = null,
     multiAdContentCallback: MultiAdContentCallback? = null,
     onUserRewarded: (() -> Unit)? = null
-): MultiRewardedAd {
-    val context = LocalPlatformContext.current
-    val adState = remember(waterfallConfig, requestConfig) {
-        MultiRewardedAd(context).apply {
-            this.waterfallConfig = waterfallConfig
-            this.testModeEnabled = testModeEnabled
-            this.tag = tag
-            this.isImmersiveModeEnabled = immersiveModeEnabled
-            this.requestConfig = requestConfig
-        }
-    }
-
-    LifecycleStartEffect(adState) {
-        adState.onStart()
-        onStopOrDispose { adState.onStop() }
-    }
-
-    SideEffect {
-        adState.setAdLoadCallback(adLoadCallback)
-        adState.setAdContentCallback(adContentCallback)
-        adState.setMultiAdLoadCallback(multiAdLoadCallback)
-        adState.setMultiAdContentCallback(multiAdContentCallback)
-        if (onUserRewarded != null) {
-            adState.setOnUserRewarded(onUserRewarded)
-        }
-    }
-
-    DisposableEffect(adState) {
-        adState.setAdLoadCallback(adLoadCallback)
-        adState.setAdContentCallback(adContentCallback)
-        adState.setMultiAdLoadCallback(multiAdLoadCallback)
-        adState.setMultiAdContentCallback(multiAdContentCallback)
-        if (onUserRewarded != null) {
-            adState.setOnUserRewarded(onUserRewarded)
-        }
-        if (initialLoad && !adState.isAdAvailable && !adState.isAdLoading) {
-            adState.loadAd()
-        }
-        onDispose {
-            adState.destroy()
-        }
-    }
-
-    return adState
-}
+): MultiRewardedAd = rememberMultiFullScreenAd(
+    ::MultiRewardedAd, waterfallConfig, testModeEnabled, tag, adLogger, initialLoad,
+    immersiveModeEnabled, adLoadCallback, adContentCallback, multiAdLoadCallback, multiAdContentCallback
+) { it.setOnUserRewarded(onUserRewarded) }
 
 @Composable
-fun rememberMultiRewardedAd(
-    multiAdsConfig: MultiAdsConfig,
+fun rememberMultiRewardedInterstitialAd(
+    waterfallConfig: WaterfallConfig,
+    testModeEnabled: Boolean = false,
+    tag: String? = null,
+    adLogger: AdLogger? = null,
     initialLoad: Boolean = true,
     immersiveModeEnabled: Boolean = true,
     adLoadCallback: AdLoadCallback? = null,
@@ -161,18 +118,7 @@ fun rememberMultiRewardedAd(
     multiAdLoadCallback: MultiAdLoadCallback? = null,
     multiAdContentCallback: MultiAdContentCallback? = null,
     onUserRewarded: (() -> Unit)? = null
-): MultiRewardedAd {
-    return rememberMultiRewardedAd(
-        waterfallConfig = multiAdsConfig.waterfallConfig ?: error("waterfallConfig is required"),
-        testModeEnabled = multiAdsConfig.adConfig.isTestModeEnabled,
-        tag = multiAdsConfig.adConfig.tag,
-        requestConfig = multiAdsConfig.adConfig,
-        initialLoad = initialLoad,
-        immersiveModeEnabled = immersiveModeEnabled,
-        adLoadCallback = adLoadCallback,
-        adContentCallback = adContentCallback,
-        multiAdLoadCallback = multiAdLoadCallback,
-        multiAdContentCallback = multiAdContentCallback,
-        onUserRewarded = onUserRewarded
-    )
-}
+): MultiRewardedInterstitialAd = rememberMultiFullScreenAd(
+    ::MultiRewardedInterstitialAd, waterfallConfig, testModeEnabled, tag, adLogger, initialLoad,
+    immersiveModeEnabled, adLoadCallback, adContentCallback, multiAdLoadCallback, multiAdContentCallback
+) { it.setOnUserRewarded(onUserRewarded) }

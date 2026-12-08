@@ -155,7 +155,11 @@ sealed class AdFailedRetryRule {
     /**
      * Retry strategy that disables retries completely.
      */
-    internal object None : AdFailedRetryRule()
+    internal object None : AdFailedRetryRule() {
+        // The base default is 3 attempts; "no retry" must mean zero.
+        override val maxRetry: Int = 0
+        override val delayMillis: Long = 0
+    }
 
 
     /**

@@ -381,15 +381,50 @@ MetaBannerAd(
 
 ## Waterfall module (`multi-ads`)
 
-`multi-ads` loads networks by priority and can keep multiple requests active concurrently.
+`multi-ads` fills one ad from several networks. All formats (banner, interstitial, rewarded,
+rewarded interstitial, app open) share one engine on Android and iOS:
+
+1. The top `maxConcurrentLoads` networks (by `priority`, lower first) request at the same time.
+   Set it to 1, 2, 3, 4, ... or `0` (`WaterfallConfig.ALL_NETWORKS`) to start every network at once.
+2. A network that fails or does not answer within `networkTimeout` frees its slot, and the next
+   pending network starts in its place.
+3. A loaded network wins as soon as no higher-priority network is still loading. If one is, the
+   engine waits at most `priorityGrace` for it, then takes the loaded ad. Nothing lower is started
+   once an ad has loaded.
+4. Networks never retry on their own inside a waterfall. When the whole cycle fails, `retry`
+   starts it again from the top after a delay, up to `maxCycles` times. Only then is
+   `onAdFailedToLoad` called.
+5. `autoReload` decides every load the app did not ask for. `interval = 0` (default) means no
+   timed reloads.
 
 ### Waterfall config
 
 ```kotlin
 import io.github.saifullah.nurani.ads.multi.models.waterfallConfig
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 val waterfall = waterfallConfig {
-    maxConcurrentLoads(2)
+    maxConcurrentLoads(3)          // default 3; 1 = one by one, 0 = all networks at once
+    networkTimeout(10.seconds)     // default 10s, Duration.ZERO = wait for the SDK
+    priorityGrace(1.5.seconds)     // default 1.5s
+
+    retry {                        // whole-waterfall retry after every network failed
+        maxCycles = 3              // 0 = report failure at once (or call noRetry())
+        delay = 5.seconds          // 5s, 10s, 20s ... capped at maxDelay
+        multiplier = 2f
+        maxDelay = 60.seconds
+    }
+
+    autoReload {
+        interval = Duration.ZERO   // e.g. 5.minutes: load a fresh ad every 5 minutes
+        afterShow = true           // full-screen: load the next ad after dismiss
+        onExpiry = true            // full-screen: reload when the held ad expires
+        expiry = null              // null = format default (55 min, app open 3h55m), ZERO = never
+        // disabled()              // turn every automatic load off
+    }
+
     admob("ADMOB_UNIT_ID", priority = 1)
     applovin("APPLOVIN_UNIT_ID", priority = 2)
     pangle("PANGLE_UNIT_ID", priority = 3)
@@ -398,6 +433,13 @@ val waterfall = waterfallConfig {
     ironsource("IRONSOURCE_PLACEMENT_NAME", priority = 6)
 }
 ```
+
+With a timed `interval`, the ad you hold stays usable (a banner stays on screen) until the fresh
+one has loaded; if the fresh load fails, the old ad is kept. Requests wait while the screen is
+stopped or the banner is not attached to a window.
+
+`loadAd()` does nothing while an ad is ready, loading or waiting to retry, so it is safe to call
+often. `reloadAd()` forces a fresh ad.
 
 ### Interstitial
 
@@ -429,6 +471,10 @@ val rewarded = rememberMultiRewardedAd(
 ```
 
 ### Banner
+
+The banner is kept for the screen (navigation entry or activity). Recomposition, scrolling it
+off and back on, or returning to the screen shows the same banner without a new request. Pass
+`key` when one call site shows different banners.
 
 Simple overload:
 
@@ -484,43 +530,6 @@ MultiBannerAd(
 )
 ```
 
-### Shared waterfall config object
-
-Use `MultiAdsConfig` when you want one place for tag/logger/retry/refresh/test mode:
-
-```kotlin
-import io.github.saifullah.nurani.ads.multi.models.multiAdsConfig
-
-val config = multiAdsConfig {
-    isTestModeEnabled = true
-    tag = "global-session"
-    waterfall {
-        maxConcurrentLoads(2)
-        admob("ADMOB_UNIT_ID", 1)
-        applovin("APPLOVIN_UNIT_ID", 2)
-    }
-}
-```
-
-Then:
-
-```kotlin
-import io.github.saifullah.nurani.ads.multi.compose.MultiBannerAd
-import io.github.saifullah.nurani.ads.multi.compose.rememberMultiInterstitialAd
-import io.github.saifullah.nurani.ads.multi.compose.rememberMultiRewardedAd
-import io.github.saifullah.nurani.ads.multi.models.multiBannerAdConfig
-
-val interstitial = rememberMultiInterstitialAd(multiAdsConfig = config)
-val rewarded = rememberMultiRewardedAd(multiAdsConfig = config)
-
-MultiBannerAd(
-    multiAdsConfig = config,
-    config = multiBannerAdConfig {
-        expandWhenReady = true
-    }
-)
-```
-
 ### Multi callbacks
 
 `multi-ads` supports network-aware callbacks:
@@ -533,10 +542,12 @@ These callbacks tell you which network actually loaded or showed the ad.
 
 ### App open support in waterfall
 
-`MultiAppOpenAd` currently supports:
+`MultiAppOpenAd` supports AdMob, AppLovin and Pangle; `MultiRewardedInterstitialAd` supports
+AdMob. Other networks in those waterfalls are skipped.
 
-- AdMob
-- AppLovin
+Auto show (below) shows the ad only when the app comes to the foreground: cold start or return
+from background. Returning from another in-app screen, a permission dialog or another full-screen
+ad does not show it, and only one full-screen ad from this library is on screen at a time.
 
 Example:
 
