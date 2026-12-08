@@ -12,7 +12,6 @@ import io.github.saifullah.nurani.ads.core.BannerAd
 import io.github.saifullah.nurani.ads.core.BannerAdListener
 import io.github.saifullah.nurani.ads.core.noRetry
 import io.github.saifullah.nurani.ads.inmobi.InMobiBannerView
-import io.github.saifullah.nurani.ads.ironsource.IronSourceBannerView
 import io.github.saifullah.nurani.ads.man.MetaBannerView
 import io.github.saifullah.nurani.ads.multi.internal.BannerCore
 import io.github.saifullah.nurani.ads.multi.internal.BannerPlatform
@@ -192,15 +191,6 @@ class MultiBannerView @JvmOverloads constructor(
                     setRequestTag(tag)
                     adListener = listener
                 }
-                AdNetwork.IRONSOURCE -> IronSourceBannerView(context).apply {
-                    setPlacementId(config.adUnitId)
-                    size?.let(::setBannerAd)
-                    setTestModeEnabled(testMode)
-                    retryRule = noRetry()
-                    setAdLogger(logger)
-                    setRequestTag(tag)
-                    adListener = listener
-                }
             }
         } catch (error: Exception) {
             logger?.e("MultiBanner: ${config.network} could not be created: ${error.message}")
@@ -216,7 +206,6 @@ class MultiBannerView @JvmOverloads constructor(
             is VungleBannerView -> view.loadAd()
             is InMobiBannerView -> view.loadAd()
             is PangleBannerView -> view.loadAd()
-            is IronSourceBannerView -> view.loadAd()
         }
     }
 
@@ -228,7 +217,6 @@ class MultiBannerView @JvmOverloads constructor(
             is VungleBannerView -> view.destroy()
             is InMobiBannerView -> view.destroy()
             is PangleBannerView -> view.destroy()
-            is IronSourceBannerView -> view.destroy()
         }
     }
 
@@ -240,7 +228,6 @@ class MultiBannerView @JvmOverloads constructor(
             is VungleBannerView -> view.pause()
             is InMobiBannerView -> view.pause()
             is PangleBannerView -> view.pause()
-            is IronSourceBannerView -> view.pause()
         }
     }
 
@@ -252,7 +239,6 @@ class MultiBannerView @JvmOverloads constructor(
             is VungleBannerView -> view.resume()
             is InMobiBannerView -> view.resume()
             is PangleBannerView -> view.resume()
-            is IronSourceBannerView -> view.resume()
         }
     }
 }

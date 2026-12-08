@@ -29,7 +29,6 @@ appLovinSdk = "13.7.1"
 inMobiSdk = "11.6.0"
 vungleSdk = "7.8.1"
 pangleSdk = "8.5.0.2"
-ironSourceSdk = "9.8.0"
 ads-identifier = "18.3.0"
 
 [libraries]
@@ -73,7 +72,6 @@ play-services-appset = { module = "com.google.android.gms:play-services-appset",
 play-services-basement = { module = "com.google.android.gms:play-services-basement", version.ref = "playServicesBasement" }
 vungle-sdk = { module = "com.vungle:vungle-ads", version.ref = "vungleSdk" }
 pangle-sdk = { module = "com.pangle.global:pag-sdk", version.ref = "pangleSdk" }
-ironSource-sdk = { module = "com.unity3d.ads-mediation:mediation-sdk", version.ref = "ironSourceSdk" }
 ads-identifier ={module="com.google.android.gms:play-services-ads-identifier",version.ref="ads-identifier"}
 
 [plugins]

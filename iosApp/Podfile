@@ -8,7 +8,6 @@ target 'iosApp' do
   pod 'InMobiSDK'
   pod 'VungleAds'
   pod 'Ads-Global'
-  pod 'IronSourceSDK'
 end
 
 post_install do |installer|

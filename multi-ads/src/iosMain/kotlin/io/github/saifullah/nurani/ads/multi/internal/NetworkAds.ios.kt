@@ -15,8 +15,6 @@ import io.github.saifullah.nurani.ads.core.compose.PlatformActivity
 import io.github.saifullah.nurani.ads.core.compose.PlatformContext
 import io.github.saifullah.nurani.ads.inmobi.InMobiInterstitialAd
 import io.github.saifullah.nurani.ads.inmobi.InMobiRewardedAd
-import io.github.saifullah.nurani.ads.ironsource.IronSourceInterstitialAd
-import io.github.saifullah.nurani.ads.ironsource.IronSourceRewardedAd
 import io.github.saifullah.nurani.ads.man.MetaInterstitialAd
 import io.github.saifullah.nurani.ads.man.MetaRewardedAd
 import io.github.saifullah.nurani.ads.multi.models.AdNetwork
@@ -45,7 +43,6 @@ internal actual fun createNetworkFullScreenAd(
             AdNetwork.VUNGLE -> VungleInterstitialAd(id, null, adConfig)
             AdNetwork.INMOBI -> id.toLongOrNull()?.let { InMobiInterstitialAd(it, null, adConfig) }
             AdNetwork.PANGLE -> PangleInterstitialAd(id, null, adConfig)
-            AdNetwork.IRONSOURCE -> IronSourceInterstitialAd(id, null, adConfig)
         }
         FullScreenFormat.REWARDED -> when (network.network) {
             AdNetwork.ADMOB -> AdmobRewardedAd(id, null, adConfig, null)
@@ -54,7 +51,6 @@ internal actual fun createNetworkFullScreenAd(
             AdNetwork.VUNGLE -> VungleRewardedAd(id, null, adConfig)
             AdNetwork.INMOBI -> id.toLongOrNull()?.let { InMobiRewardedAd(it, null, adConfig) }
             AdNetwork.PANGLE -> PangleRewardedAd(id, null, adConfig)
-            AdNetwork.IRONSOURCE -> IronSourceRewardedAd(id, null, adConfig)
         }
         FullScreenFormat.REWARDED_INTERSTITIAL -> when (network.network) {
             AdNetwork.ADMOB -> AdmobRewardedInterstitialAd(id, null, adConfig, null)

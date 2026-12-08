@@ -63,9 +63,6 @@ fun MultiAdsWaterfallScreen(onBack: () -> Unit) {
     val inmobiInterstitialId = if (isIos) 10000718549L else 10000718282L
     val inmobiRewardedId = if (isIos) 10000718552L else 10000718283L
 
-    val ironSourceBannerId = if (isIos) "ch132493tceqkqsg" else "ll7laet2x8ilqdee"
-    val ironSourceInterstitialId = if (isIos) "re3gip7b41tqb2tm" else "i51skyerg3iiyyaq"
-    val ironSourceRewardedId = if (isIos) "1hv15us4p1j74q7j" else "2452nmjt1t4g9z33"
 
     val vungleBannerId = if (isIos) "B1-5106071" else "B1-5606155"
     val vungleInterstitialId = if (isIos) "I1-8348515" else "INTERSTITIAL-1491904"
@@ -111,8 +108,7 @@ fun MultiAdsWaterfallScreen(onBack: () -> Unit) {
                 AdNetwork.META,
                 AdNetwork.VUNGLE,
                 AdNetwork.INMOBI,
-                AdNetwork.PANGLE,
-                AdNetwork.IRONSOURCE
+                AdNetwork.PANGLE
             ).toMutableList()
             networks.remove(primaryNetwork)
             networks.add(0, primaryNetwork) // Set chosen network as priority 1
@@ -145,14 +141,6 @@ fun MultiAdsWaterfallScreen(onBack: () -> Unit) {
                             else -> inmobiRewardedId
                         }
                         inmobi(placementId = placementId, priority = priority)
-                    }
-                    AdNetwork.IRONSOURCE -> {
-                        val adUnitId = when (format) {
-                            "banner" -> ironSourceBannerId
-                            "interstitial" -> ironSourceInterstitialId
-                            else -> ironSourceRewardedId
-                        }
-                        ironsource(adUnitId = adUnitId, priority = priority)
                     }
                     AdNetwork.VUNGLE -> {
                         val placementId = when (format) {
@@ -469,8 +457,7 @@ fun MultiAdsWaterfallScreen(onBack: () -> Unit) {
                                 AdNetwork.META,
                                 AdNetwork.VUNGLE,
                                 AdNetwork.INMOBI,
-                                AdNetwork.PANGLE,
-                                AdNetwork.IRONSOURCE
+                                AdNetwork.PANGLE
                             )
                             items(availableNetworks) { network ->
                                 val label = network.name.lowercase().replaceFirstChar { it.uppercase() }

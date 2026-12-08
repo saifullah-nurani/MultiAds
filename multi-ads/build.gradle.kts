@@ -59,7 +59,6 @@ kotlin {
                 api(projects.inmobi)
                 api(projects.vungle)
                 api(projects.pangle)
-                api(projects.ironsource)
             }
         }
 
@@ -143,10 +142,7 @@ mavenPublishing {
             val pangleRepo = repositories.appendNode("repository")
             pangleRepo.appendNode("id", "pangle")
             pangleRepo.appendNode("url", "https://artifact.bytedance.com/repository/pangle/")
-            
-            val isRepo = repositories.appendNode("repository")
-            isRepo.appendNode("id", "ironsource")
-            isRepo.appendNode("url", "https://android-sdk.is.com/")
+
         }
     }
 

@@ -3,7 +3,7 @@ package io.github.saifullah.nurani.ads.multi.internal
 import io.github.saifullah.nurani.ads.core.AdError
 import io.github.saifullah.nurani.ads.multi.models.AdNetwork.ADMOB
 import io.github.saifullah.nurani.ads.multi.models.AdNetwork.INMOBI
-import io.github.saifullah.nurani.ads.multi.models.AdNetwork.IRONSOURCE
+import io.github.saifullah.nurani.ads.multi.models.AdNetwork.META
 import io.github.saifullah.nurani.ads.multi.models.AdNetwork.PANGLE
 import io.github.saifullah.nurani.ads.multi.models.AdNetwork.VUNGLE
 import io.github.saifullah.nurani.ads.multi.models.AdNetworkConfig
@@ -22,7 +22,7 @@ class WaterfallRunTest {
     private var exhausted = 0
     private val failures = mutableListOf<AdNetworkConfig>()
 
-    private val five = listOf(net(ADMOB, 1), net(PANGLE, 2), net(VUNGLE, 3), net(IRONSOURCE, 4), net(INMOBI, 5))
+    private val five = listOf(net(ADMOB, 1), net(PANGLE, 2), net(VUNGLE, 3), net(META, 4), net(INMOBI, 5))
 
     private fun run(
         networks: List<AdNetworkConfig> = five,
@@ -57,7 +57,7 @@ class WaterfallRunTest {
         run(concurrency = 3)
         loader.latest(PANGLE).fail()
         scheduler.runPending()
-        assertEquals(listOf(ADMOB, PANGLE, VUNGLE, IRONSOURCE), loader.requested())
+        assertEquals(listOf(ADMOB, PANGLE, VUNGLE, META), loader.requested())
         assertTrue(loader.latest(PANGLE).destroyed)
     }
 
@@ -126,7 +126,7 @@ class WaterfallRunTest {
     fun unavailableNetworksAreSkipped() {
         loader.unavailable += setOf(ADMOB, PANGLE)
         run(concurrency = 2)
-        assertEquals(listOf(VUNGLE, IRONSOURCE), loader.requested())
+        assertEquals(listOf(VUNGLE, META), loader.requested())
         assertEquals(2, failures.size)
     }
 
@@ -144,7 +144,7 @@ class WaterfallRunTest {
 
     @Test
     fun allUnavailableReportsExhausted() {
-        loader.unavailable += setOf(ADMOB, PANGLE, VUNGLE, IRONSOURCE, INMOBI)
+        loader.unavailable += setOf(ADMOB, PANGLE, VUNGLE, META, INMOBI)
         run()
         assertEquals(1, exhausted)
     }
@@ -174,7 +174,7 @@ class WaterfallRunTest {
 
     @Test
     fun eachConcurrencyStartsThatManyNetworks() {
-        val order = listOf(ADMOB, PANGLE, VUNGLE, IRONSOURCE, INMOBI)
+        val order = listOf(ADMOB, PANGLE, VUNGLE, META, INMOBI)
         for (n in 1..5) {
             val local = FakeLoader()
             val config = WaterfallConfig(five, n, 10_000, 1_500)
@@ -186,13 +186,13 @@ class WaterfallRunTest {
     @Test
     fun concurrencyAboveNetworkCountStartsAll() {
         run(concurrency = 10)
-        assertEquals(listOf(ADMOB, PANGLE, VUNGLE, IRONSOURCE, INMOBI), loader.requested())
+        assertEquals(listOf(ADMOB, PANGLE, VUNGLE, META, INMOBI), loader.requested())
     }
 
     @Test
     fun zeroConcurrencyStartsEveryNetworkAtOnce() {
         run(concurrency = WaterfallConfig.ALL_NETWORKS)
-        assertEquals(listOf(ADMOB, PANGLE, VUNGLE, IRONSOURCE, INMOBI), loader.requested())
+        assertEquals(listOf(ADMOB, PANGLE, VUNGLE, META, INMOBI), loader.requested())
         assertEquals(5, loader.live().size)
     }
 
@@ -235,5 +235,57 @@ class WaterfallRunTest {
         override fun onNetworkFailed(network: AdNetworkConfig, error: AdError?) = Unit
         override fun onWinner(network: AdNetworkConfig, handle: FakeHandle) = Unit
         override fun onExhausted(lastError: AdError?) = Unit
+    }
+
+    @Test
+    fun initializingNetworkWaitsAndJoinsWhenReady() {
+        loader.initializing += PANGLE
+        run(networks = listOf(net(PANGLE, 1), net(VUNGLE, 2)), concurrency = 1)
+        // PANGLE waits outside the concurrency limit, so VUNGLE starts meanwhile.
+        assertEquals(listOf(VUNGLE), loader.requested())
+        assertTrue(failures.isEmpty())
+        loader.initializing -= PANGLE
+        scheduler.advanceBy(500)
+        loader.latest(VUNGLE).fail()
+        scheduler.runPending()
+        assertEquals(listOf(VUNGLE, PANGLE), loader.requested())
+        loader.latest(PANGLE).succeed()
+        scheduler.runPending()
+        assertSame(loader.latest(PANGLE), winner)
+    }
+
+    @Test
+    fun initializingNetworkFailsAfterTimeout() {
+        loader.initializing += PANGLE
+        run(networks = listOf(net(PANGLE, 1)), timeout = 2_000)
+        assertEquals(0, exhausted)
+        scheduler.advanceBy(1_500)
+        assertEquals(0, exhausted)
+        scheduler.advanceBy(1_000)
+        assertEquals(listOf(PANGLE), failures.map { it.network })
+        assertEquals(1, exhausted)
+        assertTrue(loader.created.isEmpty())
+    }
+
+    @Test
+    fun initializingHigherPriorityGetsGraceBeforeLowerWins() {
+        loader.initializing += ADMOB
+        run(networks = listOf(net(ADMOB, 1), net(PANGLE, 2)), grace = 1_500)
+        loader.latest(PANGLE).succeed()
+        scheduler.runPending()
+        assertNull(winner)
+        scheduler.advanceBy(1_500)
+        assertSame(loader.latest(PANGLE), winner)
+    }
+
+    @Test
+    fun cancelStopsWaitingForSdk() {
+        loader.initializing += PANGLE
+        val r = run(networks = listOf(net(PANGLE, 1)))
+        r.cancel()
+        loader.initializing.clear()
+        scheduler.advanceBy(20_000)
+        assertTrue(loader.created.isEmpty())
+        assertEquals(0, exhausted)
     }
 }

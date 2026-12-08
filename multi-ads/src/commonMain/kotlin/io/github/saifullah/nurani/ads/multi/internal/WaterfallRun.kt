@@ -13,6 +13,13 @@ internal interface NetworkLoader<H : Any> {
      */
     fun load(network: AdNetworkConfig, onLoaded: () -> Unit, onFailed: (AdError?) -> Unit): H?
 
+    /**
+     * False while the network's SDK is still initializing. The run then waits for it (up to the
+     * network timeout) instead of failing it at once, so an app that starts loading ads during
+     * SDK start-up does not lose that network until the next retry cycle.
+     */
+    fun isReady(network: AdNetworkConfig): Boolean = true
+
     fun destroy(handle: H)
 }
 
@@ -37,6 +44,8 @@ internal interface WaterfallListener<H : Any> {
  * - A loaded network wins as soon as no higher-priority network is still loading. If one is, the
  *   run waits up to [WaterfallConfig.priorityGraceMillis] for it, then takes the best loaded ad.
  * - Once something has loaded, no further (lower priority) networks are started.
+ * - A network whose SDK is still initializing waits outside the concurrency limit and joins, in
+ *   priority order, once it is ready; it fails only if it is not ready within the network timeout.
  */
 internal class WaterfallRun<H : Any>(
     networks: List<AdNetworkConfig>,
@@ -45,12 +54,14 @@ internal class WaterfallRun<H : Any>(
     private val scheduler: TaskScheduler,
     private val listener: WaterfallListener<H>,
 ) {
-    private enum class State { PENDING, LOADING, LOADED, FAILED }
+    private enum class State { WAITING_SDK, PENDING, LOADING, LOADED, FAILED }
 
     private inner class Entry(val network: AdNetworkConfig, val order: Int) {
         var state = State.PENDING
         var handle: H? = null
         var timeout: Cancellable? = null
+        var readyPoll: Cancellable? = null
+        var readyDeadline = 0L
     }
 
     private val entries = networks.mapIndexed { index, network -> Entry(network, index) }
@@ -65,8 +76,47 @@ internal class WaterfallRun<H : Any>(
     fun start() {
         if (started) return
         started = true
+        entries.forEach { entry ->
+            if (!isReadySafely(entry)) {
+                entry.state = State.WAITING_SDK
+                entry.readyDeadline = scheduler.nowMillis() + readyWaitMillis()
+                pollReady(entry)
+            }
+        }
         fill()
         evaluate()
+    }
+
+    private fun isReadySafely(entry: Entry): Boolean = try {
+        loader.isReady(entry.network)
+    } catch (_: Throwable) {
+        true // Let load() decide; it reports its own failure.
+    }
+
+    private fun readyWaitMillis(): Long =
+        if (config.networkTimeoutMillis > 0) config.networkTimeoutMillis else DEFAULT_READY_WAIT_MILLIS
+
+    private fun pollReady(entry: Entry) {
+        entry.readyPoll = scheduler.schedule(READY_POLL_MILLIS) {
+            entry.readyPoll = null
+            if (finished || entry.state != State.WAITING_SDK) return@schedule
+            when {
+                isReadySafely(entry) -> {
+                    entry.state = State.PENDING
+                    fill()
+                    evaluate()
+                }
+                scheduler.nowMillis() >= entry.readyDeadline -> {
+                    entry.state = State.FAILED
+                    val error = AdError(ERROR_UNAVAILABLE, "${entry.network.network} SDK is not initialized", null)
+                    lastError = error
+                    listener.onNetworkFailed(entry.network, error)
+                    fill()
+                    evaluate()
+                }
+                else -> pollReady(entry)
+            }
+        }
     }
 
     /** Stops the run and destroys every handle it still owns (never the winner's). */
@@ -150,7 +200,9 @@ internal class WaterfallRun<H : Any>(
         if (finished) return
         val best = entries.filter { it.state == State.LOADED }.minByOrNull { it.order }
         if (best != null) {
-            val higherStillLoading = entries.any { it.state == State.LOADING && it.order < best.order }
+            val higherStillLoading = entries.any {
+                (it.state == State.LOADING || it.state == State.WAITING_SDK) && it.order < best.order
+            }
             if (!higherStillLoading || config.priorityGraceMillis <= 0) {
                 finish(best)
             } else if (grace == null) {
@@ -163,7 +215,7 @@ internal class WaterfallRun<H : Any>(
             }
             return
         }
-        if (entries.none { it.state == State.LOADING || it.state == State.PENDING }) {
+        if (entries.none { it.state == State.LOADING || it.state == State.PENDING || it.state == State.WAITING_SDK }) {
             finished = true
             cleanup(keep = null)
             listener.onExhausted(lastError ?: AdError(ERROR_NO_FILL, "No networks configured", null))
@@ -183,10 +235,14 @@ internal class WaterfallRun<H : Any>(
         entries.forEach { entry ->
             entry.timeout?.cancel()
             entry.timeout = null
+            entry.readyPoll?.cancel()
+            entry.readyPoll = null
             if (entry !== keep) {
                 entry.handle?.let(::destroySafely)
                 entry.handle = null
-                if (entry.state == State.LOADING || entry.state == State.PENDING) entry.state = State.FAILED
+                if (entry.state == State.LOADING || entry.state == State.PENDING || entry.state == State.WAITING_SDK) {
+                    entry.state = State.FAILED
+                }
             }
         }
     }
@@ -203,5 +259,7 @@ internal class WaterfallRun<H : Any>(
         const val ERROR_UNAVAILABLE = -101
         const val ERROR_TIMEOUT = -102
         const val ERROR_NO_FILL = -103
+        private const val READY_POLL_MILLIS = 500L
+        private const val DEFAULT_READY_WAIT_MILLIS = 10_000L
     }
 }

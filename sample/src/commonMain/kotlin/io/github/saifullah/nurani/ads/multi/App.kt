@@ -150,13 +150,6 @@ fun HomeScreen(onNavigateTo: (String) -> Unit) {
                 color = Color(0xFFFF2C55),
                 onClick = { onNavigateTo("PangleTest") }
             )
-
-            NetworkNavigationCard(
-                name = "IronSource (LevelPlay)",
-                description = "IronSource banner, interstitial, and rewarded mediation ads.",
-                color = Color(0xFF2862EC),
-                onClick = { onNavigateTo("IronSourceTest") }
-            )
         }
 
         Spacer(modifier = Modifier.height(48.dp))

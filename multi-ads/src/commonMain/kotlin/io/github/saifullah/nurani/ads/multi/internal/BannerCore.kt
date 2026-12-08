@@ -41,6 +41,8 @@ internal class BannerCore<V : Any>(
     private val loadingViews = mutableSetOf<V>()
 
     private val loader = object : NetworkLoader<V> {
+        override fun isReady(network: AdNetworkConfig): Boolean = isNetworkReady(network.network)
+
         override fun load(network: AdNetworkConfig, onLoaded: () -> Unit, onFailed: (AdError?) -> Unit): V? {
             if (!isNetworkReady(network.network)) {
                 logger.d("MultiBanner: skip ${network.network} (SDK not initialized)")
@@ -95,7 +97,14 @@ internal class BannerCore<V : Any>(
             view = platform.create(network, listener) ?: return null
             loadingViews += view
             logger.d("MultiBanner: request ${network.network}")
-            platform.load(view)
+            try {
+                platform.load(view)
+            } catch (error: Throwable) {
+                // The run treats this network as failed and never sees the view; free it here.
+                loadingViews -= view
+                runCatching { platform.destroy(view) }
+                throw error
+            }
             return view
         }
 

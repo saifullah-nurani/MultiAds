@@ -8,7 +8,6 @@ import io.github.saifullah.nurani.ads.core.BannerAd
 import io.github.saifullah.nurani.ads.core.BannerAdListener
 import io.github.saifullah.nurani.ads.core.noRetry
 import io.github.saifullah.nurani.ads.inmobi.InMobiBannerUIView
-import io.github.saifullah.nurani.ads.ironsource.IronSourceBannerUIView
 import io.github.saifullah.nurani.ads.man.MetaBannerUIView
 import io.github.saifullah.nurani.ads.multi.internal.BannerCore
 import io.github.saifullah.nurani.ads.multi.internal.BannerPlatform
@@ -195,15 +194,6 @@ class MultiBannerUIView : UIView(frame = CGRectZero.readValue()) {
                 retryRule = noRetry()
                 this.logger = logger
             }
-            AdNetwork.IRONSOURCE -> IronSourceBannerUIView().apply {
-                setPlacementId(config.adUnitId)
-                size?.let(::setBannerAd)
-                isTestModeEnabled = testMode
-                setRequestTag(tag)
-                adListener = listener
-                retryRule = noRetry()
-                this.logger = logger
-            }
         }
     }
 
@@ -215,7 +205,6 @@ class MultiBannerUIView : UIView(frame = CGRectZero.readValue()) {
             is VungleBannerUIView -> view.loadAd()
             is InMobiBannerUIView -> view.loadAd()
             is PangleBannerUIView -> view.loadAd()
-            is IronSourceBannerUIView -> view.loadAd()
         }
     }
 
@@ -227,7 +216,6 @@ class MultiBannerUIView : UIView(frame = CGRectZero.readValue()) {
             is VungleBannerUIView -> view.destroy()
             is InMobiBannerUIView -> view.destroy()
             is PangleBannerUIView -> view.destroy()
-            is IronSourceBannerUIView -> view.destroy()
         }
     }
 
@@ -239,7 +227,6 @@ class MultiBannerUIView : UIView(frame = CGRectZero.readValue()) {
             is VungleBannerUIView -> view.pause()
             is InMobiBannerUIView -> view.pause()
             is PangleBannerUIView -> view.pause()
-            is IronSourceBannerUIView -> view.pause()
         }
     }
 
@@ -251,7 +238,6 @@ class MultiBannerUIView : UIView(frame = CGRectZero.readValue()) {
             is VungleBannerUIView -> view.resume()
             is InMobiBannerUIView -> view.resume()
             is PangleBannerUIView -> view.resume()
-            is IronSourceBannerUIView -> view.resume()
         }
     }
 }

@@ -48,6 +48,9 @@ internal class FakeHandle(val network: AdNetworkConfig, val id: Int) {
 internal class FakeLoader : NetworkLoader<FakeHandle> {
     val created = mutableListOf<FakeHandle>()
     val unavailable = mutableSetOf<AdNetwork>()
+    val initializing = mutableSetOf<AdNetwork>()
+
+    override fun isReady(network: AdNetworkConfig): Boolean = network.network !in initializing
 
     override fun load(network: AdNetworkConfig, onLoaded: () -> Unit, onFailed: (AdError?) -> Unit): FakeHandle? {
         if (network.network in unavailable) return null

@@ -34,6 +34,8 @@ internal class FullScreenController(
     private val defaultLogger by lazy { DefaultAdLogger(format.label) }
 
     private val loader = object : NetworkLoader<AdState> {
+        override fun isReady(network: AdNetworkConfig): Boolean = isNetworkReady(network.network)
+
         override fun load(network: AdNetworkConfig, onLoaded: () -> Unit, onFailed: (AdError?) -> Unit): AdState? {
             if (!isNetworkReady(network.network)) {
                 logger.d("${format.label}: skip ${network.network} (SDK not initialized)")
@@ -43,7 +45,13 @@ internal class FullScreenController(
             val ad = createNetworkFullScreenAd(context, format, network, config) ?: return null
             ad.setAdLoadCallback(AdLoadCallback(onAdFailedToLoad = onFailed, onAdLoaded = onLoaded))
             logger.d("${format.label}: request ${network.network}")
-            ad.loadAd()
+            try {
+                ad.loadAd()
+            } catch (error: Throwable) {
+                // The run treats this network as failed and never sees the ad; free it here.
+                runCatching { destroyNetworkAd(ad) }
+                throw error
+            }
             return ad
         }
 
@@ -87,7 +95,11 @@ internal class FullScreenController(
     var busyWindowMillis: Long = 0
 
     fun tryShow(): Boolean {
-        val activity = findPresenter(context) ?: return false
+        val activity = findPresenter(context)
+        if (activity == null) {
+            reportShowFailure(null, AdError(ERROR_NOT_READY, "No activity to show the ad from", null))
+            return false
+        }
         return show(activity)
     }
 

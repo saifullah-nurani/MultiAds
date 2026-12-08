@@ -58,7 +58,6 @@ kotlin {
             implementation(projects.inmobi)
             implementation(projects.vungle)
             implementation(projects.pangle)
-            implementation(projects.ironsource)
             implementation(project(":multi-ads"))
             implementation(libs.material.icons.extended)
         }

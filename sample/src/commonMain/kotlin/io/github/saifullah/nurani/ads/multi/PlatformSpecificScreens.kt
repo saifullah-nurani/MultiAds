@@ -72,12 +72,6 @@ import io.github.saifullah.nurani.ads.pangle.compose.rememberPangleInterstitialA
 import io.github.saifullah.nurani.ads.pangle.compose.rememberPangleRewardedAd
 import io.github.saifullah.nurani.ads.pangle.compose.rememberPangleAdsInit
 
-// IronSource Imports
-import io.github.saifullah.nurani.ads.ironsource.compose.IronSourceBannerAd
-import io.github.saifullah.nurani.ads.ironsource.compose.ironSourceAdProperties
-import io.github.saifullah.nurani.ads.ironsource.compose.rememberIronSourceInterstitialAd
-import io.github.saifullah.nurani.ads.ironsource.compose.rememberIronSourceRewardedAd
-import io.github.saifullah.nurani.ads.ironsource.compose.rememberIronSourceAdsInit
 
 @Composable
 fun PlatformSpecificScreens(screen: String, onBack: () -> Unit): Boolean {
@@ -112,10 +106,6 @@ fun PlatformSpecificScreens(screen: String, onBack: () -> Unit): Boolean {
             true
         }
 
-        "IronSourceTest" -> {
-            IronSourceTestScreen(onBack)
-            true
-        }
 
         else -> false
     }
@@ -528,94 +518,6 @@ fun PangleTestScreen(onBack: () -> Unit) {
 
                     AdControlSection(
                         title = "Pangle Rewarded",
-                        ad = rewardedAd,
-                        onShow = { if (activity != null) rewardedAd.showAd(activity) },
-                        onLoad = { rewardedAd.loadAd() }
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            AdConsoleCard()
-            Spacer(modifier = Modifier.height(32.dp))
-        }
-    }
-}
-
-// ==========================================
-// 6. IronSource (LevelPlay) Showcase Test Screen
-// ==========================================
-@Composable
-fun IronSourceTestScreen(onBack: () -> Unit) {
-    val activity = LocalPlatformActivity.current
-    val scrollState = rememberScrollState()
-
-    val ironsourceProperties = ironSourceAdProperties(
-        androidAdUnitId = "ll7laet2x8ilqdee",
-        iosAdUnitId = "ch132493tceqkqsg"
-    )
-
-    val ironsourceInterstitialProperties = ironSourceAdProperties(
-        androidAdUnitId = "i51skyerg3iiyyaq",
-        iosAdUnitId = "re3gip7b41tqb2tm"
-    )
-
-    val ironsourceRewardedProperties = ironSourceAdProperties(
-        androidAdUnitId = "2452nmjt1t4g9z33",
-        iosAdUnitId = "1hv15us4p1j74q7j"
-    )
-
-    val interstitialAd = rememberIronSourceInterstitialAd(
-        properties = ironsourceInterstitialProperties,
-        testModeEnabled = false,
-        adLoadCallback = createLoadCallback("IronSource", "Interstitial"),
-        adContentCallback = createContentCallback("IronSource", "Interstitial")
-    )
-
-    val rewardedAd = rememberIronSourceRewardedAd(
-        properties = ironsourceRewardedProperties,
-        testModeEnabled = false,
-        adLoadCallback = createLoadCallback("IronSource", "Rewarded"),
-        adContentCallback = createContentCallback("IronSource", "Rewarded")
-    )
-
-    Scaffold(
-        topBar = {
-            TopAppBarRow(title = "IronSource Showcase", onBack = onBack)
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(scrollState)
-                .background(MaterialTheme.colorScheme.background)
-        ) {
-            // Banner Section
-            ShowcaseCard(title = "IronSource Banner Ad") {
-                IronSourceBannerAd(
-                    properties = ironsourceProperties,
-                    adSize = BannerAd.Fixed(AdSize.BANNER),
-                    testModeEnabled = false,
-                    expandWhenReady = true,
-                    adFailedAdRetryRule = AdFailedRetryRule.exponentialDefault(),
-                    adListener = createBannerListener("IronSource")
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Fullscreen Ads Section
-            ShowcaseCard(title = "IronSource Full Screen Ads") {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    AdControlSection(
-                        title = "IronSource Interstitial",
-                        ad = interstitialAd,
-                        onShow = { if (activity != null) interstitialAd.showAd(activity) },
-                        onLoad = { interstitialAd.loadAd() }
-                    )
-
-                    AdControlSection(
-                        title = "IronSource Rewarded",
                         ad = rewardedAd,
                         onShow = { if (activity != null) rewardedAd.showAd(activity) },
                         onLoad = { rewardedAd.loadAd() }

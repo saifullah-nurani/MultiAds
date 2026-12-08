@@ -22,7 +22,7 @@
 - **⚡ Unified Mediation (Waterfall)**: Prioritized loading, concurrent network requests, and automatic fallbacks on ad load failure.
 - **🎨 Compose Multiplatform UI**: Ready-to-use Composable UI components for Banner ads (`MultiBannerAd`) and remember-hooks for fullscreen formats.
 - **💎 Pure Platform Native Binding**: Direct integration via native views (`UIView` for iOS, native `FrameLayout` for Android) preventing container rendering issues (like white background/recomposition overlaps).
-- **📦 Modular Design**: Standalone sub-modules for AdMob, AppLovin, Pangle, Vungle, InMobi, IronSource, and Meta if you don't need waterfall mediation.
+- **📦 Modular Design**: Standalone sub-modules for AdMob, AppLovin, Pangle, Vungle, InMobi, and Meta if you don't need waterfall mediation.
 - **🔄 Auto-Orchestrated Lifecycle**: Automatic auto-reload policy management, state restoration, and background state handling.
 - **📝 Real-time Log Console**: Tagged diagnostic logger (`DefaultAdLogger`) with customizable print callbacks.
 
@@ -38,7 +38,6 @@
 | **Pangle** | `pangle` | Banner, Interstitial, Rewarded, App Open | ByteDance PAGAdSDK implementation |
 | **Vungle** | `vungle` | Banner, Interstitial, Rewarded | Liftoff Vungle Ads SDK implementation |
 | **InMobi** | `inmobi` | Banner, Interstitial, Rewarded | InMobi Ads SDK implementation |
-| **IronSource** | `ironsource` | Banner, Interstitial, Rewarded | Unity IronSource SDK implementation |
 | **Meta** | `man` | Banner, Interstitial, Rewarded | Meta Audience Network SDK implementation |
 | **Waterfall** | `multi-ads` | Mediation Banner, Interstitial, Rewarded, App Open | Priority-concurrency mediated waterfall orchestration |
 
@@ -49,7 +48,7 @@
 The latest release version for all multiplatform artifacts:
 
 ```kotlin
-val multiAdsVersion = "1.2.0"
+val multiAdsVersion = "2.0.0"
 ```
 
 ## Repositories
@@ -63,7 +62,6 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven(url = "https://artifact.bytedance.com/repository/pangle/")
-        maven(url = "https://android-sdk.is.com/")
     }
 }
 ```
@@ -77,16 +75,15 @@ Add modules in `commonMain`:
 ```kotlin
 sourceSets {
     commonMain.dependencies {
-        implementation("io.github.saifullah-nurani.ads:multi-ads:1.2.0")
+        implementation("io.github.saifullah-nurani.ads:multi-ads:2.0.0")
 
         // Optional standalone modules
-        implementation("io.github.saifullah-nurani.ads:admob:1.2.0")
-        implementation("io.github.saifullah-nurani.ads:applovin:1.2.0")
-        implementation("io.github.saifullah-nurani.ads:pangle:1.2.0")
-        implementation("io.github.saifullah-nurani.ads:vungle:1.2.0")
-        implementation("io.github.saifullah-nurani.ads:inmobi:1.2.0")
-        implementation("io.github.saifullah-nurani.ads:ironsource:1.2.0")
-        implementation("io.github.saifullah-nurani.ads:man:1.2.0")
+        implementation("io.github.saifullah-nurani.ads:admob:2.0.0")
+        implementation("io.github.saifullah-nurani.ads:applovin:2.0.0")
+        implementation("io.github.saifullah-nurani.ads:pangle:2.0.0")
+        implementation("io.github.saifullah-nurani.ads:vungle:2.0.0")
+        implementation("io.github.saifullah-nurani.ads:inmobi:2.0.0")
+        implementation("io.github.saifullah-nurani.ads:man:2.0.0")
     }
 }
 ```
@@ -97,16 +94,15 @@ Use Android AAR variants:
 
 ```kotlin
 dependencies {
-    implementation("io.github.saifullah-nurani.ads:multi-ads-android:1.2.0")
+    implementation("io.github.saifullah-nurani.ads:multi-ads-android:2.0.0")
 
     // Optional standalone modules
-    implementation("io.github.saifullah-nurani.ads:admob-android:1.2.0")
-    implementation("io.github.saifullah-nurani.ads:applovin-android:1.2.0")
-    implementation("io.github.saifullah-nurani.ads:pangle-android:1.2.0")
-    implementation("io.github.saifullah-nurani.ads:vungle-android:1.2.0")
-    implementation("io.github.saifullah-nurani.ads:inmobi-android:1.2.0")
-    implementation("io.github.saifullah-nurani.ads:ironsource-android:1.2.0")
-    implementation("io.github.saifullah-nurani.ads:man-android:1.2.0")
+    implementation("io.github.saifullah-nurani.ads:admob-android:2.0.0")
+    implementation("io.github.saifullah-nurani.ads:applovin-android:2.0.0")
+    implementation("io.github.saifullah-nurani.ads:pangle-android:2.0.0")
+    implementation("io.github.saifullah-nurani.ads:vungle-android:2.0.0")
+    implementation("io.github.saifullah-nurani.ads:inmobi-android:2.0.0")
+    implementation("io.github.saifullah-nurani.ads:man-android:2.0.0")
 }
 ```
 
@@ -154,11 +150,6 @@ val inMobiReady = rememberInMobiAdsInit(
     iosAccountId = "IOS_ACCOUNT_ID"
 )
 
-val ironSourceReady = rememberIronSourceAdsInit(
-    androidAppKey = "ANDROID_APP_KEY",
-    iosAppKey = "IOS_APP_KEY"
-)
-
 val metaReady = rememberMetaAudienceNetworkAdsInit()
 ```
 
@@ -191,12 +182,6 @@ InMobiAds.init(
     iosAccountId = "IOS_ACCOUNT_ID"
 )
 
-IronSourceAds.init(
-    context = context,
-    androidAppKey = "ANDROID_APP_KEY",
-    iosAppKey = "IOS_APP_KEY"
-)
-
 MetaAudienceNetworkAds.init(context)
 ```
 
@@ -210,7 +195,6 @@ import io.github.saifullah.nurani.ads.applovin.compose.appLovinAdProperties
 import io.github.saifullah.nurani.ads.pangle.compose.pangleAdProperties
 import io.github.saifullah.nurani.ads.vungle.compose.vunglePlacementProperties
 import io.github.saifullah.nurani.ads.inmobi.compose.inMobiPlacementProperties
-import io.github.saifullah.nurani.ads.ironsource.compose.ironSourceAdProperties
 import io.github.saifullah.nurani.ads.man.compose.metaPlacementProperties
 
 val admob = admobAdProperties(
@@ -240,12 +224,6 @@ val vungle = vunglePlacementProperties(
 val inmobi = inMobiPlacementProperties(
     androidPlacementId = 123456789L,
     iosPlacementId = 987654321L,
-    tag = "session-123"
-)
-
-val ironSource = ironSourceAdProperties(
-    androidPlacementName = "ANDROID_PLACEMENT_NAME",
-    iosPlacementName = "IOS_AD_UNIT_OR_PLACEMENT",
     tag = "session-123"
 )
 
@@ -345,23 +323,6 @@ InMobiBannerAd(
 )
 ```
 
-### IronSource
-
-```kotlin
-import io.github.saifullah.nurani.ads.ironsource.compose.IronSourceBannerAd
-import io.github.saifullah.nurani.ads.ironsource.compose.rememberIronSourceInterstitialAd
-import io.github.saifullah.nurani.ads.ironsource.compose.rememberIronSourceRewardedAd
-
-val interstitial = rememberIronSourceInterstitialAd(properties = ironSource)
-val rewarded = rememberIronSourceRewardedAd(properties = ironSource)
-
-IronSourceBannerAd(
-    properties = ironSource,
-    testModeEnabled = true,
-    expandWhenReady = true
-)
-```
-
 ### Meta
 
 ```kotlin
@@ -430,7 +391,6 @@ val waterfall = waterfallConfig {
     pangle("PANGLE_UNIT_ID", priority = 3)
     vungle("VUNGLE_PLACEMENT_ID", priority = 4)
     inmobi(123456789L, priority = 5)
-    ironsource("IRONSOURCE_PLACEMENT_NAME", priority = 6)
 }
 ```
 
@@ -649,7 +609,6 @@ Some SDKs still require their normal manifest / plist setup:
 - Pangle: app id initialization before load
 - Vungle: app id initialization before load
 - InMobi: account id initialization before load
-- IronSource: app key initialization before load
 
 ## Sample app
 

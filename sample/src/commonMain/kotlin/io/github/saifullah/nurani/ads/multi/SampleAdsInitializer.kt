@@ -9,7 +9,6 @@ import io.github.saifullah.nurani.ads.core.compose.PlatformContext
 import io.github.saifullah.nurani.ads.inmobi.InMobiAds
 import io.github.saifullah.nurani.ads.man.MetaAudienceNetworkAds
 import io.github.saifullah.nurani.ads.pangle.PangleAds
-import io.github.saifullah.nurani.ads.ironsource.IronSourceAds
 import io.github.saifullah.nurani.ads.vungle.VungleAds
 
 data class SampleAdsKeys(
@@ -22,9 +21,7 @@ data class SampleAdsKeys(
     val androidPangleAppId: String,
     val iosPangleAppId: String,
     val androidVungleAppId: String,
-    val iosVungleAppId: String,
-    val androidIronSourceAppKey: String,
-    val iosIronSourceAppKey: String
+    val iosVungleAppId: String
 )
 
 @Composable
@@ -39,9 +36,7 @@ fun SampleAdsInitializer(
         androidPangleAppId = "8839650",
         iosPangleAppId = "8839650",
         androidVungleAppId = "69ece8934bef11f475504020",
-        iosVungleAppId = "6a2467f6e25cb91cc0d71511",
-        androidIronSourceAppKey = "2636d0095",
-        iosIronSourceAppKey = "2636d3a1d"
+        iosVungleAppId = "6a2467f6e25cb91cc0d71511"
     ),
     context: PlatformContext = LocalPlatformContext.current
 ) {
@@ -75,12 +70,6 @@ fun SampleAdsInitializer(
             context = context,
             androidAppId = keys.androidVungleAppId,
             iosAppId = keys.iosVungleAppId,
-            onComplete = null
-        )
-        IronSourceAds.init(
-            context = context,
-            androidAppKey = keys.androidIronSourceAppKey,
-            iosAppKey = keys.iosIronSourceAppKey,
             onComplete = null
         )
     }

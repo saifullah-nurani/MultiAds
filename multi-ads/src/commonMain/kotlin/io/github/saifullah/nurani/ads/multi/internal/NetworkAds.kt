@@ -11,7 +11,6 @@ import io.github.saifullah.nurani.ads.core.compose.PlatformContext
 import io.github.saifullah.nurani.ads.core.disableRefresh
 import io.github.saifullah.nurani.ads.core.noRetry
 import io.github.saifullah.nurani.ads.inmobi.InMobiAds
-import io.github.saifullah.nurani.ads.ironsource.IronSourceAds
 import io.github.saifullah.nurani.ads.man.MetaAudienceNetworkAds
 import io.github.saifullah.nurani.ads.multi.models.AdNetwork
 import io.github.saifullah.nurani.ads.multi.models.AdNetworkConfig
@@ -23,8 +22,6 @@ import io.github.saifullah.nurani.ads.applovin.FullScreenAdState as AppLovinFull
 import io.github.saifullah.nurani.ads.applovin.RewardedAdState as AppLovinRewarded
 import io.github.saifullah.nurani.ads.inmobi.FullScreenAdState as InMobiFullScreen
 import io.github.saifullah.nurani.ads.inmobi.RewardedAdState as InMobiRewarded
-import io.github.saifullah.nurani.ads.ironsource.FullScreenAdState as IronSourceFullScreen
-import io.github.saifullah.nurani.ads.ironsource.RewardedAdState as IronSourceRewarded
 import io.github.saifullah.nurani.ads.man.MetaFullScreenAdState as MetaFullScreen
 import io.github.saifullah.nurani.ads.man.MetaRewardedAdState as MetaRewarded
 import io.github.saifullah.nurani.ads.pangle.FullScreenAdState as PangleFullScreen
@@ -60,7 +57,6 @@ internal fun isNetworkReady(network: AdNetwork): Boolean = when (network) {
     AdNetwork.VUNGLE -> VungleAds.isInitialized()
     AdNetwork.INMOBI -> InMobiAds.isInitialized()
     AdNetwork.PANGLE -> PangleAds.isInitialized()
-    AdNetwork.IRONSOURCE -> IronSourceAds.isInitialized()
 }
 
 /**
@@ -91,8 +87,6 @@ internal fun showNetworkAd(
         is AppLovinFullScreen -> { ad.isImmersiveModeEnabled = immersive; ad.showAd(activity) }
         is InMobiRewarded -> { ad.isImmersiveModeEnabled = immersive; ad.showAd(activity, reward) }
         is InMobiFullScreen -> { ad.isImmersiveModeEnabled = immersive; ad.showAd(activity) }
-        is IronSourceRewarded -> { ad.isImmersiveModeEnabled = immersive; ad.showAd(activity, reward) }
-        is IronSourceFullScreen -> { ad.isImmersiveModeEnabled = immersive; ad.showAd(activity) }
         is MetaRewarded -> { ad.isImmersiveModeEnabled = immersive; ad.showAd(activity, reward) }
         is MetaFullScreen -> { ad.isImmersiveModeEnabled = immersive; ad.showAd(activity) }
         is PangleRewarded -> { ad.isImmersiveModeEnabled = immersive; ad.showAd(activity, reward) }
