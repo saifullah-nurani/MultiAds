@@ -48,7 +48,7 @@
 The latest release version for all multiplatform artifacts:
 
 ```kotlin
-val multiAdsVersion = "2.0.0"
+val multiAdsVersion = "3.0.0"
 ```
 
 ## Repositories
@@ -75,15 +75,15 @@ Add modules in `commonMain`:
 ```kotlin
 sourceSets {
     commonMain.dependencies {
-        implementation("io.github.saifullah-nurani.ads:multi-ads:2.0.0")
+        implementation("io.github.saifullah-nurani.ads:multi-ads:3.0.0")
 
         // Optional standalone modules
-        implementation("io.github.saifullah-nurani.ads:admob:2.0.0")
-        implementation("io.github.saifullah-nurani.ads:applovin:2.0.0")
-        implementation("io.github.saifullah-nurani.ads:pangle:2.0.0")
-        implementation("io.github.saifullah-nurani.ads:vungle:2.0.0")
-        implementation("io.github.saifullah-nurani.ads:inmobi:2.0.0")
-        implementation("io.github.saifullah-nurani.ads:man:2.0.0")
+        implementation("io.github.saifullah-nurani.ads:admob:3.0.0")
+        implementation("io.github.saifullah-nurani.ads:applovin:3.0.0")
+        implementation("io.github.saifullah-nurani.ads:pangle:3.0.0")
+        implementation("io.github.saifullah-nurani.ads:vungle:3.0.0")
+        implementation("io.github.saifullah-nurani.ads:inmobi:3.0.0")
+        implementation("io.github.saifullah-nurani.ads:man:3.0.0")
     }
 }
 ```
@@ -94,15 +94,15 @@ Use Android AAR variants:
 
 ```kotlin
 dependencies {
-    implementation("io.github.saifullah-nurani.ads:multi-ads-android:2.0.0")
+    implementation("io.github.saifullah-nurani.ads:multi-ads-android:3.0.0")
 
     // Optional standalone modules
-    implementation("io.github.saifullah-nurani.ads:admob-android:2.0.0")
-    implementation("io.github.saifullah-nurani.ads:applovin-android:2.0.0")
-    implementation("io.github.saifullah-nurani.ads:pangle-android:2.0.0")
-    implementation("io.github.saifullah-nurani.ads:vungle-android:2.0.0")
-    implementation("io.github.saifullah-nurani.ads:inmobi-android:2.0.0")
-    implementation("io.github.saifullah-nurani.ads:man-android:2.0.0")
+    implementation("io.github.saifullah-nurani.ads:admob-android:3.0.0")
+    implementation("io.github.saifullah-nurani.ads:applovin-android:3.0.0")
+    implementation("io.github.saifullah-nurani.ads:pangle-android:3.0.0")
+    implementation("io.github.saifullah-nurani.ads:vungle-android:3.0.0")
+    implementation("io.github.saifullah-nurani.ads:inmobi-android:3.0.0")
+    implementation("io.github.saifullah-nurani.ads:man-android:3.0.0")
 }
 ```
 
