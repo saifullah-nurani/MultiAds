@@ -8,7 +8,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.facebook.ads.Ad
 import com.facebook.ads.AdError
 import com.facebook.ads.RewardedVideoAd
-import com.facebook.ads.RewardedVideoAdListener
+import com.facebook.ads.RewardedVideoAdExtendedListener
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AdError as CoreAdError
 import io.github.saifullah.nurani.ads.core.OnUserRewardedListener
@@ -25,7 +25,7 @@ class MetaRewardedAd(
     private var mRewarded: RewardedVideoAd? = null
     private var isShowingAd = false
 
-    private val rewardedAdListener = object : RewardedVideoAdListener {
+    private val rewardedAdListener = object : RewardedVideoAdExtendedListener {
         override fun onError(ad: Ad?, adError: AdError?) {
             val error =
                 if (adError != null) MetaUtils.adErrorFrom(adError) else CoreAdError(
@@ -55,7 +55,10 @@ class MetaRewardedAd(
             adScreenContentCallback?.onAdClicked()
         }
 
+        // Rewarded ads have no event of their own for "shown".
         override fun onLoggingImpression(ad: Ad?) {
+            adStateManager.onAdShowed()
+            adScreenContentCallback?.onAdShowed()
             adStateManager.onAdDisplayed()
             adScreenContentCallback?.onAdDisplayed()
         }
@@ -64,26 +67,31 @@ class MetaRewardedAd(
             userRewardedCallback?.invoke()
         }
 
-        override fun onRewardedVideoClosed() {
+        override fun onRewardedVideoClosed() = onClosed()
+
+        // Called instead of onRewardedVideoClosed when Android removed the ad screen, for example
+        // in a singleTask app that was reopened from its icon. There is no reward then.
+        override fun onRewardedVideoActivityDestroyed() {
+            if (isShowingAd) onClosed()
+        }
+
+        private fun onClosed() {
             clean()
             adStateManager.onAdDismissed()
             adScreenContentCallback?.onAdDismissed()
         }
     }
 
-    override val isAdAvailable: Boolean get() = mRewarded != null && mRewarded!!.isAdLoaded
+    override val isAdAvailable: Boolean
+        get() = !isShowingAd && mRewarded?.run { isAdLoaded && !isAdInvalidated } == true
 
     override fun loadAd() {
-        if (mRewarded != null && mRewarded!!.isAdLoaded) return
+        if (isAdAvailable) return
         reloadAd()
     }
 
     override fun onAdLoad() {
-        if (!adConfig.isTestModeEnabled) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId.isNotEmpty()) { "placementId must not be empty." }
-        }
-        val finalPlacementId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else placementId
+        val finalPlacementId = metaPlacement(placementId, META_TEST_VIDEO, adConfig.isTestModeEnabled)
 
         mRewarded?.destroy()
 
@@ -112,9 +120,9 @@ class MetaRewardedAd(
     @Throws(IllegalStateException::class)
     fun showAdOrThrow(listener: OnUserRewardedListener) {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity, listener)
     }
 
@@ -126,7 +134,14 @@ class MetaRewardedAd(
         if (isAdAvailable) {
             setOnUserRewarded(onUserRewarded)
             isShowingAd = true
-            mRewarded!!.show()
+            adStateManager.onAdShowing()
+            // isShowingAd is false again when Meta reported the problem itself.
+            if (!mRewarded!!.show() && isShowingAd) {
+                val error = CoreAdError(-1, "Meta did not show the ad")
+                clean()
+                adStateManager.onAdFailedToShow(error)
+                adScreenContentCallback?.onAdFailedToShow(error)
+            }
         }
     }
 
@@ -139,9 +154,7 @@ class MetaRewardedAd(
             showAdOrThrow(listener)
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -149,14 +162,12 @@ class MetaRewardedAd(
     fun tryShowAd(onUserRewarded: () -> Unit): Boolean {
         try {
             val activity = findActivity(context)
-            checkNotNull(activity) { "$TAG: Context is not an Activity." }
-            check(isAdAvailable) { "$TAG: is not loaded." }
+            checkNotNull(activity) { "The context is not an Activity" }
+            check(isAdAvailable) { "No ad is loaded" }
             showAd(activity, onUserRewarded)
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -176,7 +187,6 @@ class MetaRewardedAd(
             return with(context, context.getString(placementIdRes))
         }
 
-        const val TEST_AD_UNIT_ID: String = "VID_HD_9_16_39S_APP_INSTALL#YOUR_PLACEMENT_ID"
 
         const val TAG: String = "MetaRewardedAd"
     }

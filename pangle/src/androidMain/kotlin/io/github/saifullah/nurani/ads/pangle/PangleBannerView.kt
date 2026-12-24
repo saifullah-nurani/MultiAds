@@ -140,7 +140,7 @@ class PangleBannerView @JvmOverloads constructor(
 
     fun loadAd() {
         if (stateManager == null) {
-            stateManager = AdStateManager(reloadPolicies, retryRule, disable(), null, Scheduler(null), requestTag ?: TAG) {
+            stateManager = AdStateManager(reloadPolicies, retryRule, disable(), logger, Scheduler(null), requestTag ?: TAG) {
                 loadAdInternally(context)
             }
         }
@@ -162,27 +162,19 @@ class PangleBannerView @JvmOverloads constructor(
             return
         }
         val id = adUnitId
-        if (!testMode) {
-            checkNotNull(id) { "adUnitId must be set." }
-            require(id.isNotEmpty()) { "adUnitId must not be empty." }
-        }
         if (!keepAdSlot) {
             visibility = GONE
         }
         destroyAd(resetStateManager = false)
         currentSize = bannerAd?.getSize() ?: PAGBannerSize.BANNER_W_320_H_50
 
-        val finalAdUnitId = if (testMode) {
-            if (currentSize == PAGBannerSize.BANNER_W_300_H_250) TEST_AD_UNIT_ID_300_250 else TEST_AD_UNIT_ID
-        } else {
-            id!!
-        }
+        val demo = if (currentSize == PAGBannerSize.BANNER_W_300_H_250) PangleTestIds.BANNER_300X250 else PangleTestIds.BANNER
+        val finalAdUnitId = pangleAdUnit(id, demo, testMode)
 
         val bannerRequest = PAGBannerRequest(currentSize)
 
         PAGBannerAd.loadAd(finalAdUnitId, bannerRequest, object : PAGBannerAdLoadListener {
             override fun onError(code: Int, message: String) {
-                log("Load failed: code: $code, message: $message")
                 val adError = PangleUtils.adErrorFrom(code, message)
                 stateManager?.onAdFailedToLoad(adError)
                 if (stateManager?.isRetryingAdFailedLoad != true) {
@@ -193,24 +185,20 @@ class PangleBannerView @JvmOverloads constructor(
 
             override fun onAdLoaded(ad: PAGBannerAd?) {
                 if (ad == null) return
-                log("Banner loaded")
                 mPAGBannerAd = ad
 
                 ad.setAdInteractionListener(object : PAGBannerAdInteractionListener {
                     override fun onAdShowed() {
-                        log("Ad Showed")
                         adListener?.onAdDisplayed()
                         stateManager?.onAdDisplayed()
                     }
 
                     override fun onAdClicked() {
-                        log("Ad clicked")
                         adListener?.onAdClicked()
                         stateManager?.onAdClicked()
                     }
 
                     override fun onAdDismissed() {
-                        log("Ad Dismissed")
                         stateManager?.onAdDismissed()
                         adListener?.onAdDismissed()
                     }
@@ -232,7 +220,6 @@ class PangleBannerView @JvmOverloads constructor(
             }
         })
 
-        log("Loading banner...")
     }
 
     private fun fadeIn() {
@@ -257,12 +244,9 @@ class PangleBannerView @JvmOverloads constructor(
         }
     }
 
-    private fun log(msg: String?) {
-        logger?.d("$TAG : $msg") ?: android.util.Log.d(TAG, msg ?: "")
-    }
-
     fun setAdLogger(logger: AdLogger?) {
         this.logger = logger
+        stateManager?.logger = logger
     }
 
     fun setAdUnitId(id: String) {
@@ -320,8 +304,6 @@ class PangleBannerView @JvmOverloads constructor(
     }
 
     companion object {
-        const val TEST_AD_UNIT_ID: String = "983586240"
-        const val TEST_AD_UNIT_ID_300_250: String = "983238454"
         const val TAG: String = "PangleBannerView"
     }
 }

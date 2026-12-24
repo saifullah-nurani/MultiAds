@@ -61,13 +61,16 @@ class VungleInterstitialAd(
         }
 
         override fun onAdLeftApplication(baseAd: BaseAd) {}
-        override fun onAdImpression(baseAd: BaseAd) {}
+        override fun onAdImpression(baseAd: BaseAd) {
+            adStateManager.onAdDisplayed()
+            adScreenContentCallback?.onAdDisplayed()
+        }
     }
 
-    override val isAdAvailable: Boolean get() = mInterstitialAd != null && mInterstitialAd!!.canPlayAd()
+    override val isAdAvailable: Boolean get() = !adStateManager.isInUse && mInterstitialAd?.canPlayAd() == true
 
     override fun loadAd() {
-        if (mInterstitialAd != null && mInterstitialAd!!.canPlayAd()) return
+        if (isAdAvailable) return
         reloadAd()
     }
 
@@ -81,13 +84,11 @@ class VungleInterstitialAd(
             adLoadListener?.onAdFailedToLoad(adError)
             return
         }
-        if (!adConfig.isTestModeEnabled) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId.isNotEmpty()) { "placementId must not be empty." }
-        }
-        val finalPlacementId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else placementId
+        checkNotNull(placementId) { "placementId must be set." }
+        require(placementId.isNotEmpty()) { "placementId must not be empty." }
+        if (adConfig.isTestModeEnabled) noteVungleTestMode()
 
-        mInterstitialAd = InterstitialAd(context, finalPlacementId, com.vungle.ads.AdConfig())
+        mInterstitialAd = InterstitialAd(context, placementId, com.vungle.ads.AdConfig())
         mInterstitialAd!!.adListener = interstitialAdListener
         mInterstitialAd!!.load()
     }
@@ -98,6 +99,7 @@ class VungleInterstitialAd(
 
     override fun showAd(owner: Activity) {
         if (isAdAvailable) {
+            adStateManager.onAdShowing()
             mInterstitialAd!!.play(owner)
         }
     }
@@ -105,9 +107,9 @@ class VungleInterstitialAd(
     @Throws(IllegalStateException::class)
     fun showAdOrThrow() {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity)
     }
 
@@ -116,9 +118,7 @@ class VungleInterstitialAd(
             showAdOrThrow()
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -138,7 +138,6 @@ class VungleInterstitialAd(
             return with(context, context.getString(placementIdRes))
         }
 
-        const val TEST_AD_UNIT_ID: String = "INTERSTITIAL-1491904"
         const val TAG: String = "VungleInterstitialAd"
     }
 }

@@ -7,6 +7,7 @@ import com.vungle.ads.InitializationListener
 import com.vungle.ads.VungleError
 import io.github.saifullah.nurani.ads.core.AdInitResult
 import io.github.saifullah.nurani.ads.core.AdConfig
+import io.github.saifullah.nurani.ads.core.AdLog
 import io.github.saifullah.nurani.ads.core.AdLogger
 import io.github.saifullah.nurani.ads.core.OnUserRewardedListener
 import java.lang.ref.WeakReference
@@ -15,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
 actual object VungleAds {
 
     private const val TAG = "VungleAds"
+    private val log get() = AdLog(TAG, currentConfig?.adLogger)
 
     private var applicationContext: WeakReference<Context>? = null
     private var currentConfig: Config? = null
@@ -94,13 +96,13 @@ actual object VungleAds {
 
         com.vungle.ads.VungleAds.init(appContext, appId, object : InitializationListener {
             override fun onSuccess() {
-                logDebug("Vungle SDK Initialization Complete")
+                log.d("SDK ready")
                 isInitialized = true
                 onComplete?.invoke(true)
             }
 
             override fun onError(vungleError: VungleError) {
-                logError("Vungle SDK Init failed: " + vungleError.localizedMessage)
+                log.e("SDK failed to start: ${vungleError.localizedMessage}")
                 isInitialized = false
                 onComplete?.invoke(false)
             }
@@ -173,7 +175,7 @@ actual object VungleAds {
         if (ad != null && ad.isAdAvailable) {
             ad.showAd(activity)
         } else {
-            logError("InterstitialAd not ready to show for placement ID: $placementId")
+            log.e("no interstitial ad ready for $placementId")
         }
     }
 
@@ -210,19 +212,7 @@ actual object VungleAds {
         if (ad != null && ad.isAdAvailable) {
             ad.showAd(activity, listener)
         } else {
-            logError("RewardedAd not ready to show for placement ID: $placementId")
+            log.e("no rewarded ad ready for $placementId")
         }
-    }
-
-    // --------------------------------------------------------
-    // Logging Helpers
-    // --------------------------------------------------------
-
-    private fun logDebug(message: String) {
-        currentConfig?.adLogger?.d("$TAG: $message") ?: android.util.Log.d(TAG, message)
-    }
-
-    private fun logError(message: String) {
-        currentConfig?.adLogger?.e("$TAG: $message") ?: android.util.Log.e(TAG, message)
     }
 }

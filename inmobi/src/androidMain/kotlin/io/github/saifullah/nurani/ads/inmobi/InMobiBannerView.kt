@@ -165,28 +165,24 @@ class InMobiBannerView @JvmOverloads constructor(
             }
             return
         }
-        if (!testMode) {
-            check(placementId != 0L) { "placementId must be set." }
-        }
+        check(placementId != 0L) { "placementId must be set." }
+        if (testMode) noteInMobiTestMode()
         if (!keepAdSlot) {
             visibility = GONE
         }
         destroyAd(resetStateManager = false)
         currentSize = bannerAd?.getSize() ?: AdSize.BANNER
 
-        val finalPlacementId = if (testMode) TEST_AD_UNIT_ID else placementId
-        inmobiBanner = InMobiBanner(context, finalPlacementId)
+        inmobiBanner = InMobiBanner(context, placementId)
 
         val adListenerWrapper = object : BannerAdEventListener() {
             override fun onAdLoadSucceeded(ad: InMobiBanner, adMetaInfo: AdMetaInfo) {
-                log("Banner loaded")
                 stateManager?.onAdLoaded()
                 adListener?.onAdLoaded()
                 fadeIn()
             }
 
             override fun onAdLoadFailed(ad: InMobiBanner, status: InMobiAdRequestStatus) {
-                log("Load failed: ${status.message}")
                 val adError = InMobiUtils.adErrorFrom(status)
                 stateManager?.onAdFailedToLoad(adError)
                 if (stateManager?.isRetryingAdFailedLoad != true) {
@@ -196,19 +192,18 @@ class InMobiBannerView @JvmOverloads constructor(
             }
 
             override fun onAdClicked(ad: InMobiBanner, params: Map<Any, Any>?) {
-                log("Ad clicked")
                 adListener?.onAdClicked()
                 stateManager?.onAdClicked()
             }
 
-            override fun onAdDisplayed(ad: InMobiBanner) {
-                log("Ad Showed")
+            override fun onAdImpression(ad: InMobiBanner) {
                 adListener?.onAdDisplayed()
                 stateManager?.onAdDisplayed()
             }
 
             override fun onAdDismissed(ad: InMobiBanner) {
                 stateManager?.onAdDismissed()
+                adListener?.onAdDismissed()
             }
         }
 
@@ -223,8 +218,6 @@ class InMobiBannerView @JvmOverloads constructor(
 
         addView(inmobiBanner)
         inmobiBanner!!.load()
-
-        log("Loading banner...")
     }
 
     private fun fadeIn() {
@@ -249,12 +242,9 @@ class InMobiBannerView @JvmOverloads constructor(
         }
     }
 
-    private fun log(msg: String?) {
-        logger?.d("$TAG : $msg")
-    }
-
     fun setAdLogger(logger: AdLogger?) {
         this.logger = logger
+        stateManager?.logger = logger
     }
 
     fun setPlacementId(id: Long) {
@@ -307,7 +297,6 @@ class InMobiBannerView @JvmOverloads constructor(
     }
 
     companion object {
-        const val TEST_AD_UNIT_ID: Long = 10000718284L
         const val TAG: String = "InMobiBannerView"
     }
 }

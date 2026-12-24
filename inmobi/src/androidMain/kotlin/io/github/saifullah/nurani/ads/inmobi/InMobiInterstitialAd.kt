@@ -42,6 +42,11 @@ class InMobiInterstitialAd(
             adScreenContentCallback?.onAdShowed()
         }
 
+        override fun onAdImpression(ad: InMobiInterstitial) {
+            adStateManager.onAdDisplayed()
+            adScreenContentCallback?.onAdDisplayed()
+        }
+
         override fun onAdClicked(ad: InMobiInterstitial, params: Map<Any, Any>?) {
             adStateManager.onAdClicked()
             adScreenContentCallback?.onAdClicked()
@@ -61,10 +66,12 @@ class InMobiInterstitialAd(
         }
     }
 
-    override val isAdAvailable: Boolean get() = mInterstitialAd != null && mInterstitialAd!!.isReady()
+    override val isAdAvailable: Boolean
+        get() = !adStateManager.isInUse && mInterstitialAd?.isReady() == true &&
+            !adStateManager.isAdOlderThan(AD_LIFETIME_MILLIS)
 
     override fun loadAd() {
-        if (mInterstitialAd != null && mInterstitialAd!!.isReady()) return
+        if (isAdAvailable) return
         reloadAd()
     }
 
@@ -78,12 +85,10 @@ class InMobiInterstitialAd(
             adLoadListener?.onAdFailedToLoad(adError)
             return
         }
-        if (!adConfig.isTestModeEnabled) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId.toString().isNotEmpty()) { "placementId must not be empty." }
-        }
-        val finalPlacementId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else placementId
-        mInterstitialAd = InMobiInterstitial(context, finalPlacementId, interstitialAdListener)
+        checkNotNull(placementId) { "placementId must be set." }
+        require(placementId.toString().isNotEmpty()) { "placementId must not be empty." }
+        if (adConfig.isTestModeEnabled) noteInMobiTestMode()
+        mInterstitialAd = InMobiInterstitial(context, placementId, interstitialAdListener)
         mInterstitialAd!!.load()
     }
 
@@ -93,6 +98,7 @@ class InMobiInterstitialAd(
 
     override fun showAd(owner: Activity) {
         if (isAdAvailable) {
+            adStateManager.onAdShowing()
             mInterstitialAd!!.show()
         }
     }
@@ -100,9 +106,9 @@ class InMobiInterstitialAd(
     @Throws(IllegalStateException::class)
     fun showAdOrThrow() {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity)
     }
 
@@ -111,9 +117,7 @@ class InMobiInterstitialAd(
             showAdOrThrow()
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -127,7 +131,6 @@ class InMobiInterstitialAd(
         fun with(context: Context, placementId: Long): InMobiInterstitialAd {
             return InMobiInterstitialAd(context, placementId, null, null)
         }
-        const val TEST_AD_UNIT_ID: Long = 10000718282L
         const val TAG: String = "InMobiInterstitialAd"
     }
 }

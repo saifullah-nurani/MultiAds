@@ -5,6 +5,7 @@ import FBAudienceNetwork.FBInterstitialAdDelegateProtocol
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AdError
 import io.github.saifullah.nurani.ads.core.Scheduler
+import io.github.saifullah.nurani.ads.core.topViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSError
 import platform.UIKit.UIViewController
@@ -22,7 +23,7 @@ class MetaInterstitialAd(
     private var adDelegate: NSObject? = null
     private var isShowingAd = false
 
-    override val isAdAvailable: Boolean get() = mInterstitialAd?.isAdValid() ?: false
+    override val isAdAvailable: Boolean get() = !isShowingAd && mInterstitialAd?.isAdValid() == true
 
     override fun loadAd() {
         if (isAdAvailable) return
@@ -30,11 +31,7 @@ class MetaInterstitialAd(
     }
 
     override fun onAdLoad() {
-        if (adConfig?.isTestModeEnabled != true) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId.isNotEmpty()) { "placementId must not be empty." }
-        }
-        val finalPlacementId = if (adConfig?.isTestModeEnabled == true) TEST_AD_UNIT_ID else placementId
+        val finalPlacementId = metaPlacement(placementId, META_TEST_IMAGE, adConfig?.isTestModeEnabled == true)
         mInterstitialAd = FBInterstitialAd(placementID = finalPlacementId)
         val delegate = object : NSObject(), FBInterstitialAdDelegateProtocol {
             override fun interstitialAdDidLoad(interstitialAd: FBInterstitialAd) {
@@ -88,12 +85,19 @@ class MetaInterstitialAd(
     override fun showAd(owner: UIViewController) {
         if (isAdAvailable) {
             isShowingAd = true
-            mInterstitialAd?.showAdFromRootViewController(owner)
+            adStateManager.onAdShowing()
+            // isShowingAd is false again when Meta reported the problem itself.
+            if (mInterstitialAd?.showAdFromRootViewController(owner) != true && isShowingAd) {
+                val error = AdError(-1, "Meta did not show the ad")
+                clean()
+                adStateManager.onAdFailedToShow(error)
+                adScreenContentCallback?.onAdFailedToShow(error)
+            }
         }
     }
 
     override fun tryShowAd(): Boolean {
-        val root = platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
+        val root = topViewController()
         if (root != null && isAdAvailable) {
             showAd(root)
             return true
@@ -111,7 +115,6 @@ class MetaInterstitialAd(
             return MetaInterstitialAd(placementId, null, adConfig)
         }
 
-        const val TEST_AD_UNIT_ID: String = "IMG_16_9_APP_INSTALL#YOUR_PLACEMENT_ID"
         const val TAG: String = "MetaInterstitialAd"
     }
 }

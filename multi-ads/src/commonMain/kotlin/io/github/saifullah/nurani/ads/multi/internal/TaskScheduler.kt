@@ -1,7 +1,7 @@
 package io.github.saifullah.nurani.ads.multi.internal
 
 import io.github.saifullah.nurani.ads.core.Scheduler
-import kotlin.time.TimeSource
+import io.github.saifullah.nurani.ads.core.utils.elapsedMillis
 
 internal fun interface Cancellable {
     fun cancel()
@@ -17,11 +17,9 @@ internal interface TaskScheduler {
         schedule(0, task)
     }
 
+    /** Goes on while the device sleeps, unlike the delays of [schedule]. */
     fun nowMillis(): Long
 }
-
-// One clock for every scheduler, so times from different ads can be compared.
-private val processStart = TimeSource.Monotonic.markNow()
 
 internal class MainTaskScheduler : TaskScheduler {
     private val scheduler = Scheduler()
@@ -37,7 +35,7 @@ internal class MainTaskScheduler : TaskScheduler {
     // shared scheduler state off the main thread.
     override fun post(task: () -> Unit) = postToMainThread(task)
 
-    override fun nowMillis(): Long = processStart.elapsedNow().inWholeMilliseconds
+    override fun nowMillis(): Long = elapsedMillis()
 }
 
 /** Queues [task] on the main thread (always asynchronously, keeping order). */

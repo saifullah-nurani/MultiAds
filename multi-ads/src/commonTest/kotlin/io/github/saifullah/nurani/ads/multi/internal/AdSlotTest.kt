@@ -130,6 +130,53 @@ class AdSlotTest {
     }
 
     @Test
+    fun anAdThatExpiredWhileTheDeviceSleptIsReplacedWhenTheAppComesBack() {
+        val s = loadedSlot(defaultExpiry = 60_000)
+        val old = loader.latest(ADMOB)
+        s.setStarted(false)
+        scheduler.sleep(3_600_000)
+        assertFalse(old.destroyed)
+        s.setStarted(true)
+        assertTrue(old.destroyed)
+        assertEquals(1, expired)
+        assertEquals(4, loader.created.size)
+    }
+
+    @Test
+    fun askingForAnAdReplacesOneThatExpiredWhileTheDeviceSlept() {
+        val s = loadedSlot(defaultExpiry = 60_000)
+        scheduler.sleep(3_600_000)
+        s.load()
+        assertEquals(1, expired)
+        assertEquals(4, loader.created.size)
+    }
+
+    @Test
+    fun aWaitingReloadDoesNotRunNextToTheOneForAnExpiredAd() {
+        val s = loadedSlot(reload = AutoReload(intervalMillis = 30_000), defaultExpiry = 60_000)
+        s.setStarted(false)
+        scheduler.advanceBy(30_000) // the timed reload waits for the app
+        scheduler.sleep(3_600_000)
+        s.setStarted(true)
+        assertEquals(4, loader.created.size)
+        assertTrue(s.isLoading)
+    }
+
+    @Test
+    fun formatWithoutExpiryKeepsItsAdEvenWhenTheConfigSetsOne() {
+        // Banners and native share a WaterfallConfig with full-screen ads; its expiry is not theirs.
+        val s = slot(reload = AutoReload(expiryMillis = 5_000), defaultExpiry = 0)
+        s.load()
+        val ad = loader.latest(ADMOB)
+        ad.succeed()
+        scheduler.runPending()
+        scheduler.advanceBy(3_600_000)
+        assertEquals(0, expired)
+        assertSame(ad, s.current?.handle)
+        assertFalse(ad.destroyed)
+    }
+
+    @Test
     fun intervalLoadsFreshAdAndKeepsOldUntilNewIsReady() {
         val s = slot(reload = AutoReload(intervalMillis = 120_000))
         s.load()
@@ -184,8 +231,8 @@ class AdSlotTest {
         assertEquals(2, loader.created.size)
     }
 
-    private fun loadedSlot(reload: AutoReload = AutoReload()): AdSlot<FakeHandle> {
-        val s = slot(reload = reload)
+    private fun loadedSlot(reload: AutoReload = AutoReload(), defaultExpiry: Long = 0): AdSlot<FakeHandle> {
+        val s = slot(reload = reload, defaultExpiry = defaultExpiry)
         s.load()
         loader.latest(ADMOB).succeed()
         scheduler.runPending()
@@ -219,7 +266,10 @@ class AdSlotTest {
 
     @Test
     fun timedReloadContinuesAfterExpiryWhenOnExpiryIsOff() {
-        loadedSlot(AutoReload(intervalMillis = 10_000, afterShow = false, onExpiry = false, expiryMillis = 5_000))
+        loadedSlot(
+            AutoReload(intervalMillis = 10_000, afterShow = false, onExpiry = false, expiryMillis = 5_000),
+            defaultExpiry = 60_000,
+        )
         val before = loader.created.size
         scheduler.advanceBy(5_000)
         assertEquals(1, expired)

@@ -42,6 +42,8 @@ class AppLovinRewardedAd(
         override fun onAdDisplayed(ad: MaxAd) {
             adStateManager.onAdShowed()
             adScreenContentCallback?.onAdShowed()
+            adStateManager.onAdDisplayed()
+            adScreenContentCallback?.onAdDisplayed()
         }
 
         override fun onAdClicked(ad: MaxAd) {
@@ -67,23 +69,20 @@ class AppLovinRewardedAd(
         }
     }
 
-    override val isAdAvailable: Boolean get() = mRewarded != null && mRewarded!!.isReady
+    override val isAdAvailable: Boolean get() = !adStateManager.isInUse && mRewarded?.isReady == true
 
     override fun loadAd() {
-        if (mRewarded != null && mRewarded!!.isReady) return
+        if (isAdAvailable) return
         reloadAd()
     }
 
     override fun onAdLoad() {
-        if (!adConfig.isTestModeEnabled) {
-            checkNotNull(adUnitId) { "adUnitId must be set." }
-            require(adUnitId.isNotEmpty()) { "adUnitId must not be empty." }
-        }
-        val activity = findActivity(context) ?: return
+        checkNotNull(adUnitId) { "adUnitId must be set." }
+        require(adUnitId.isNotEmpty()) { "adUnitId must not be empty." }
+        if (adConfig.isTestModeEnabled) noteAppLovinTestMode()
         mRewarded?.destroy()
 
-        val finalAdUnitId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else adUnitId
-        val ad = MaxRewardedAd.getInstance(finalAdUnitId, activity)
+        val ad = MaxRewardedAd.getInstance(adUnitId, context)
         mRewarded = ad
         ad.setListener(rewardedAdListener)
         ad.loadAd()
@@ -105,9 +104,9 @@ class AppLovinRewardedAd(
     @Throws(IllegalStateException::class)
     fun showAdOrThrow(listener: OnUserRewardedListener) {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity, listener)
     }
 
@@ -118,7 +117,8 @@ class AppLovinRewardedAd(
     override fun showAd(owner: PlatformActivity, onUserRewarded: () -> Unit) {
         if (isAdAvailable) {
             setOnUserRewarded(onUserRewarded)
-            mRewarded!!.showAd()
+            adStateManager.onAdShowing()
+            mRewarded!!.showAd(owner)
         }
     }
 
@@ -131,9 +131,7 @@ class AppLovinRewardedAd(
             showAdOrThrow(listener)
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -141,14 +139,12 @@ class AppLovinRewardedAd(
     fun tryShowAd(onUserRewarded: () -> Unit): Boolean {
         try {
             val activity = findActivity(context)
-            checkNotNull(activity) { "$TAG: Context is not an Activity." }
-            check(isAdAvailable) { "$TAG: is not loaded." }
+            checkNotNull(activity) { "The context is not an Activity" }
+            check(isAdAvailable) { "No ad is loaded" }
             showAd(activity, onUserRewarded)
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -168,7 +164,6 @@ class AppLovinRewardedAd(
             return with(context, context.getString(adUnitIdRes))
         }
 
-        const val TEST_AD_UNIT_ID: String = "YOUR_MAX_TEST_AD_UNIT_ID"
         const val TAG: String = "AppLovinRewardedAd"
     }
 }

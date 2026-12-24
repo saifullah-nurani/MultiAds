@@ -3,7 +3,7 @@ package io.github.saifullah.nurani.ads.admob
 import android.app.Application
 import com.google.android.gms.ads.AdRequest
 import io.github.saifullah.nurani.ads.admob.compose.AdmobAdProperties
-import io.github.saifullah.nurani.ads.admob.compose.AdmobDefault
+import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AdContentCallback
 import io.github.saifullah.nurani.ads.core.AdFailedRetryRule
 import io.github.saifullah.nurani.ads.core.AdLoadCallback
@@ -24,9 +24,9 @@ object AdmobNativeAppOpen {
         testModeEnabled: Boolean = false,
         tag: String? = null,
         adRequest: AdRequest? = null,
-        adFailedAdRetryRule: AdFailedRetryRule = AdmobDefault.DefaultAdFailedRetryRule,
-        adRefreshStrategy: AdRefreshStrategy = AdmobDefault.DefaultAdRefreshStrategy,
-        adReloadPolicies: Set<AdReloadPolicy> = AdmobDefault.DefaultAdReloadPolicy,
+        adFailedAdRetryRule: AdFailedRetryRule = AdConfig.appOpenDefault.adFailedRetryRule,
+        adRefreshStrategy: AdRefreshStrategy = AdConfig.appOpenDefault.adRefreshStrategy,
+        adReloadPolicies: Set<AdReloadPolicy> = AdConfig.appOpenDefault.adReloadPolicies,
         adLogger: AdLogger? = null,
         adLoadCallback: AdLoadCallback? = null,
         adContentCallback: AdContentCallback? = null,
@@ -49,8 +49,10 @@ object AdmobNativeAppOpen {
         ad.isImmersiveModeEnabled = immersiveModeEnabled
         ad.setAdLoadCallback(adLoadCallback)
         ad.setAdContentCallback(adContentCallback)
-        if (initialLoad) ad.loadAd()
-        return ad.bindToAndroidAppOpenAutoShow(application, configure)
+        return ad.bindToAndroidAppOpenAutoShow(application, initialLoad) {
+            this.adLogger = adLogger
+            configure()
+        }
     }
 
     @JvmStatic
@@ -61,9 +63,9 @@ object AdmobNativeAppOpen {
         immersiveModeEnabled: Boolean = true,
         testModeEnabled: Boolean = false,
         adRequest: AdRequest? = null,
-        adFailedAdRetryRule: AdFailedRetryRule = AdmobDefault.DefaultAdFailedRetryRule,
-        adRefreshStrategy: AdRefreshStrategy = AdmobDefault.DefaultAdRefreshStrategy,
-        adReloadPolicies: Set<AdReloadPolicy> = AdmobDefault.DefaultAdReloadPolicy,
+        adFailedAdRetryRule: AdFailedRetryRule = AdConfig.appOpenDefault.adFailedRetryRule,
+        adRefreshStrategy: AdRefreshStrategy = AdConfig.appOpenDefault.adRefreshStrategy,
+        adReloadPolicies: Set<AdReloadPolicy> = AdConfig.appOpenDefault.adReloadPolicies,
         adLogger: AdLogger? = null,
         adLoadCallback: AdLoadCallback? = null,
         adContentCallback: AdContentCallback? = null,

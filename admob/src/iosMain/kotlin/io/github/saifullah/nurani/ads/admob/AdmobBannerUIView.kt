@@ -39,7 +39,7 @@ class AdmobBannerUIView : UIView(frame = CGRectZero.readValue()) {
         opaque = false
     }
 
-    private val testAdUnitId = "ca-app-pub-3940256099942544/2435281174"
+    private val testAdUnitId = "ca-app-pub-3940256099942544/2934735716"
     private val bannerTag = "AdmobBannerUIView"
     private var bannerView: GADBannerView? = null
     private var bannerAd: BannerAd<CValue<GADAdSize>>? = null
@@ -49,6 +49,10 @@ class AdmobBannerUIView : UIView(frame = CGRectZero.readValue()) {
     private var adUnitId: String? = null
     private var adStateManager: AdStateManager? = null
     var logger: AdLogger? = null
+        set(value) {
+            field = value
+            adStateManager?.logger = value
+        }
     var reloadPolicies: Set<AdReloadPolicy> = emptySet()
     var retryRule: AdFailedRetryRule = AdFailedRetryRule.exponentialDefault()
     var keepAdSlot = true
@@ -85,7 +89,7 @@ class AdmobBannerUIView : UIView(frame = CGRectZero.readValue()) {
                     reloadPolicies,
                     retryRule,
                     AdRefreshStrategy.disable(),
-                    null,
+                    logger,
                     Scheduler(),
                     requestTag ?: bannerTag
                 ) {
@@ -115,7 +119,6 @@ class AdmobBannerUIView : UIView(frame = CGRectZero.readValue()) {
             val delegate = object : NSObject(), GADBannerViewDelegateProtocol {
 
                 override fun bannerViewDidReceiveAd(bannerView: GADBannerView) {
-                    log("Banner loaded")
 
                     adStateManager?.onAdLoaded()
                     adListener?.onAdLoaded()
@@ -128,8 +131,6 @@ class AdmobBannerUIView : UIView(frame = CGRectZero.readValue()) {
                     didFailToReceiveAdWithError: NSError
                 ) {
 
-                    log("Load failed ${didFailToReceiveAdWithError.localizedDescription}")
-
                     val error = didFailToReceiveAdWithError.adErrorFrom()
 
                     adStateManager?.onAdFailedToLoad(error)
@@ -141,18 +142,15 @@ class AdmobBannerUIView : UIView(frame = CGRectZero.readValue()) {
                 }
 
                 override fun bannerViewWillDismissScreen(bannerView: GADBannerView) {
-                    log("Will dismiss screen")
                 }
 
                 override fun bannerViewDidRecordImpression(bannerView: GADBannerView) {
-                    log("Ad impression")
 
                     adStateManager?.onAdDisplayed()
                     adListener?.onAdDisplayed()
                 }
 
                 override fun bannerViewDidRecordClick(bannerView: GADBannerView) {
-                    log("Ad clicked")
 
                     adStateManager?.onAdClicked()
                     adListener?.onAdClicked()
@@ -164,7 +162,7 @@ class AdmobBannerUIView : UIView(frame = CGRectZero.readValue()) {
             currentAdSize.useContents {
                 NSLayoutConstraint.activateConstraints(
                     listOf(
-                        bannerView!!.bottomAnchor.constraintEqualToAnchor(safeAreaLayoutGuide.bottomAnchor),
+                        bannerView!!.bottomAnchor.constraintEqualToAnchor(bottomAnchor),
                         bannerView!!.centerXAnchor.constraintEqualToAnchor(centerXAnchor),
                         bannerView!!.widthAnchor.constraintEqualToConstant(size.width),
                         bannerView!!.heightAnchor.constraintEqualToConstant(size.height)
@@ -178,8 +176,6 @@ class AdmobBannerUIView : UIView(frame = CGRectZero.readValue()) {
                 ?: UIApplication.sharedApplication.keyWindow?.rootViewController
 
         bannerView!!.loadRequest(adRequest)
-
-        log("Ad request sent")
     }
 
     override fun didMoveToWindow() {
@@ -225,10 +221,6 @@ class AdmobBannerUIView : UIView(frame = CGRectZero.readValue()) {
             adStateManager?.onDestroy()
             adStateManager = null
         }
-    }
-
-    private fun log(msg: String) {
-        logger?.d("$bannerTag : $msg")
     }
 
     private fun findViewController(): UIViewController? {

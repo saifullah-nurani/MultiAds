@@ -1,6 +1,6 @@
-# AdMob public API
--keep class io.github.saifullah.nurani.ads.admob.** { *; }
--keep interface io.github.saifullah.nurani.ads.admob.** { *; }
+# The library itself uses no reflection, and the Google Mobile Ads SDK brings its own rules.
 
-# Google Mobile Ads SDK
--keep class com.google.android.gms.ads.** { *; }
+# The SDK's WorkManager creates these by reflection, but the old versions it brings do not keep their
+# constructors. Without this, a minified app crashes at start.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class * extends androidx.work.InputMerger { <init>(); }

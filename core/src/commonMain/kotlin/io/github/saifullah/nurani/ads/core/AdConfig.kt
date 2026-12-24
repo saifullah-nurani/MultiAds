@@ -44,10 +44,8 @@ fun adConfig(
 class AdConfigBuilder internal constructor() {
 
     /**
-     * Optional logger used by the ad system to log lifecycle
-     * events, errors, and debug messages.
-     *
-     * If null, logging will be disabled.
+     * Gets every message about this ad. Without one, [AdLog.level] decides what goes to the
+     * system log.
      */
     var adLogger: AdLogger? = null
 
@@ -90,8 +88,8 @@ class AdConfigBuilder internal constructor() {
     /**
      * Enables test mode for ads.
      *
-     * When enabled, test ad unit IDs will be used instead of
-     * production ad unit IDs.
+     * AdMob and Meta then always give test ads, Pangle when it was started with its demo app.
+     * AppLovin needs your device id at init, InMobi and Vungle a switch in their dashboards.
      */
     @JvmSynthetic
     var isTestModeEnabled: Boolean = false
@@ -162,6 +160,10 @@ data class AdConfig(
     companion object {
         @JvmStatic
         val default = adConfig()
+
+        /** App open ads wait a long time for their moment; a timed refresh would only waste them. */
+        @JvmStatic
+        val appOpenDefault = adConfig { adRefreshStrategy = disableRefresh() }
 
         @JvmStatic
         fun newVerificationTag(prefix: String = "ad"): String {

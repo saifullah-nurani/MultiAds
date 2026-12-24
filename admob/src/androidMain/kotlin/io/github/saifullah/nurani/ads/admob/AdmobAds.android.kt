@@ -3,21 +3,32 @@ package io.github.saifullah.nurani.ads.admob
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.OnUserEarnedRewardListener
 import io.github.saifullah.nurani.ads.core.AdConfig
+import io.github.saifullah.nurani.ads.core.AdInitResult
+import io.github.saifullah.nurani.ads.core.AdLog
 import io.github.saifullah.nurani.ads.core.AdLogger
 import io.github.saifullah.nurani.ads.core.OnUserRewardedListener
 import io.github.saifullah.nurani.ads.core.compose.PlatformContext
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
 
 actual object AdmobAds {
     private const val TAG = "AdmobAds"
+    private val log get() = AdLog(TAG, currentConfig?.adLogger)
 
     private var applicationContext: WeakReference<Context>? = null
     private var currentConfig: Config? = null
+    private val gate = RequestGate()
+    private val mainThread = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var isUp = false
 
     private val mInterstitialAds = ConcurrentHashMap<String, WeakReference<AdmobInterstitialAd>>()
     private val mRewardedAds = ConcurrentHashMap<String, WeakReference<AdmobRewardedAd>>()
@@ -106,18 +117,43 @@ actual object AdmobAds {
         }
     }
 
+    @JvmStatic
+    fun init(appContext: Context, config: Config) = init(appContext, config, null)
+
     @SuppressLint("MissingPermission")
     @JvmStatic
-    fun init(appContext: Context, config: Config) {
-        applicationContext = WeakReference(appContext)
+    fun init(appContext: Context, config: Config, onComplete: ((AdInitResult) -> Unit)?) {
+        val context = appContext.applicationContext ?: appContext
+        applicationContext = WeakReference(context)
         currentConfig = config
-        MobileAds.initialize(appContext)
+        val isFirst = !isUp && gate.close()
+        if (onComplete != null) whenReady { mainThread.post { onComplete(AdInitResult(success = true)) } }
+        if (!isFirst) return
+        // Can take seconds on a cold start, so Google asks for a background thread.
+        thread(name = TAG) {
+            try {
+                MobileAds.initialize(context)
+            } finally {
+                mainThread.post {
+                    isUp = true
+                    gate.open()
+                }
+            }
+        }
     }
 
     @JvmStatic
-    actual fun init(context: PlatformContext) {
-        init(context as Context, Config.Builder().build())
-    }
+    actual fun init(context: PlatformContext) = init(context, Config.Builder().build(), null)
+
+    @JvmStatic
+    actual fun init(context: PlatformContext, onComplete: ((AdInitResult) -> Unit)?) =
+        init(context, Config.Builder().build(), onComplete)
+
+    @JvmStatic
+    actual fun isStarting(): Boolean = gate.isClosed
+
+    /** Runs [block] once the SDK is up, or now if [init] is not at work. */
+    internal fun whenReady(block: () -> Unit) = gate.pass(block)
 
     private fun checkInitialized() {
         if (applicationContext == null) {
@@ -157,7 +193,7 @@ actual object AdmobAds {
         if (ad != null && ad.isAdAvailable) {
             ad.showAd(activity)
         } else {
-            logError("InterstitialAd not ready to show for ad unit: $adUnitId")
+            log.e("no interstitial ad ready for $adUnitId")
         }
     }
 
@@ -194,7 +230,7 @@ actual object AdmobAds {
         if (ad != null && ad.isAdAvailable) {
             ad.showAd(activity, listener)
         } else {
-            logError("RewardedAd not ready to show for ad unit: $adUnitId")
+            log.e("no rewarded ad ready for $adUnitId")
         }
     }
 
@@ -236,20 +272,12 @@ actual object AdmobAds {
         if (ad != null && ad.isAdAvailable) {
             ad.showAd(activity, listener)
         } else {
-            logError("RewardedInterstitialAd not ready to show for ad unit: $adUnitId")
+            log.e("no rewarded interstitial ad ready for $adUnitId")
         }
     }
 
     @JvmStatic
     fun showRewardedInterstitialAd(activity: Activity, adUnitId: String, listener: OnUserRewardedListener) {
         showRewardedInterstitialAd(activity, adUnitId, OnUserEarnedRewardListener { listener.onUserRewarded() })
-    }
-
-    private fun logDebug(message: String) {
-        currentConfig?.adLogger?.d("$TAG: $message")
-    }
-
-    private fun logError(message: String) {
-        currentConfig?.adLogger?.e("$TAG: $message")
     }
 }

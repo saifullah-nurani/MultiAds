@@ -38,7 +38,6 @@ class MultiBannerUIView : UIView(frame = CGRectZero.readValue()) {
 
     private var bannerAdSize: BannerAd<AdSize>? = null
     private var testMode = false
-    private var requestTag: String? = null
     private var destroyed = false
 
     private val core = BannerCore(object : BannerPlatform<UIView> {
@@ -101,7 +100,7 @@ class MultiBannerUIView : UIView(frame = CGRectZero.readValue()) {
     }
 
     fun setRequestTag(tag: String?) {
-        requestTag = tag
+        core.tag = tag
     }
 
     fun loadAd() {
@@ -134,8 +133,8 @@ class MultiBannerUIView : UIView(frame = CGRectZero.readValue()) {
 
     private fun createNetworkBanner(config: AdNetworkConfig, listener: BannerAdListener): UIView? {
         val size = bannerAdSize
-        val tag = requestTag ?: config.network.name
-        val logger = core.adLogger
+        val tag = config.network.name
+        val logger = core.networkLogger
         return when (config.network) {
             AdNetwork.ADMOB -> AdmobBannerUIView().apply {
                 setAdUnitId(config.adUnitId)

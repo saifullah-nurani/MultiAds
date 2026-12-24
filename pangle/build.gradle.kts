@@ -123,7 +123,8 @@ kotlin {
 
         androidMain {
             dependencies {
-                implementation(libs.pangle.sdk)
+                implementation(libs.compose.foundation.layout)
+                api(libs.pangle.sdk)
             }
         }
 

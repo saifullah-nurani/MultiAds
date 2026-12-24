@@ -2,6 +2,7 @@ package io.github.saifullah.nurani.ads.multi.internal
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -12,7 +13,8 @@ class RetainedBannersTest {
     }
 
     private var made = 0
-    private val store = RetainedBanners(maxDetached = 2)
+    private var goneHost: Any? = null
+    private val store = RetainedBanners(maxDetached = 2, isGone = { it == goneHost })
     private fun take(key: Any, host: Any? = "a") = store.acquire(key, host, { View(made++) }, { it.destroyed = true })
 
     @Test
@@ -44,6 +46,32 @@ class RetainedBannersTest {
         val w = take("k", host = "new")
         assertNotSame(v, w)
         assertTrue(v.destroyed)
+    }
+
+    @Test
+    fun recreatedActivityTakesItsOffScreenViewsWithIt() {
+        val offScreen = take("first")
+        val onScreen = take("second")
+        store.release(offScreen)
+        assertFalse(offScreen.destroyed)
+
+        goneHost = "a"
+        store.release(onScreen)
+
+        assertTrue(offScreen.destroyed)
+        assertTrue(onScreen.destroyed)
+    }
+
+    @Test
+    fun nextAdFreesViewsOfARecreatedActivityWhenNoneWasOnScreen() {
+        val offScreen = take("first")
+        store.release(offScreen)
+
+        goneHost = "a"
+        val next = take("other", host = "b")
+
+        assertTrue(offScreen.destroyed)
+        assertFalse(next.destroyed)
     }
 
     @Test

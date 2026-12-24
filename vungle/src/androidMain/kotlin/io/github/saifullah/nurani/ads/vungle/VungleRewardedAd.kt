@@ -26,7 +26,6 @@ class VungleRewardedAd(
 
     private val rewardedAdListener = object : RewardedAdListener {
 
-
         override fun onAdClicked(baseAd: BaseAd) {
             adStateManager.onAdClicked()
             adScreenContentCallback?.onAdClicked()
@@ -37,7 +36,6 @@ class VungleRewardedAd(
             adStateManager.onAdDismissed()
             adScreenContentCallback?.onAdDismissed()
         }
-
 
         override fun onAdFailedToLoad(
             baseAd: BaseAd,
@@ -62,7 +60,8 @@ class VungleRewardedAd(
         }
 
         override fun onAdImpression(baseAd: BaseAd) {
-
+            adStateManager.onAdDisplayed()
+            adScreenContentCallback?.onAdDisplayed()
         }
 
         override fun onAdLeftApplication(baseAd: BaseAd) {
@@ -84,10 +83,10 @@ class VungleRewardedAd(
         }
     }
 
-    override val isAdAvailable: Boolean get() = mRewarded != null && mRewarded!!.canPlayAd()
+    override val isAdAvailable: Boolean get() = !adStateManager.isInUse && mRewarded?.canPlayAd() == true
 
     override fun loadAd() {
-        if (mRewarded != null && mRewarded!!.canPlayAd()) return
+        if (isAdAvailable) return
         reloadAd()
     }
 
@@ -101,13 +100,11 @@ class VungleRewardedAd(
             adLoadListener?.onAdFailedToLoad(adError)
             return
         }
-        if (!adConfig.isTestModeEnabled) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId.isNotEmpty()) { "placementId must not be empty." }
-        }
-        val finalPlacementId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else placementId
+        checkNotNull(placementId) { "placementId must be set." }
+        require(placementId.isNotEmpty()) { "placementId must not be empty." }
+        if (adConfig.isTestModeEnabled) noteVungleTestMode()
 
-        mRewarded = RewardedAd(context, finalPlacementId, com.vungle.ads.AdConfig())
+        mRewarded = RewardedAd(context, placementId, com.vungle.ads.AdConfig())
         mRewarded!!.adListener = rewardedAdListener
         mRewarded!!.load()
     }
@@ -127,9 +124,9 @@ class VungleRewardedAd(
     @Throws(IllegalStateException::class)
     fun showAdOrThrow(listener: OnUserRewardedListener) {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity, listener)
     }
 
@@ -140,6 +137,7 @@ class VungleRewardedAd(
     override fun showAd(owner: PlatformActivity, onUserRewarded: () -> Unit) {
         if (isAdAvailable) {
             setOnUserRewarded(onUserRewarded)
+            adStateManager.onAdShowing()
             mRewarded!!.play(owner)
         }
     }
@@ -153,9 +151,7 @@ class VungleRewardedAd(
             showAdOrThrow(listener)
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -163,14 +159,12 @@ class VungleRewardedAd(
     fun tryShowAd(onUserRewarded: () -> Unit): Boolean {
         try {
             val activity = findActivity(context)
-            checkNotNull(activity) { "$TAG: Context is not an Activity." }
-            check(isAdAvailable) { "$TAG: is not loaded." }
+            checkNotNull(activity) { "The context is not an Activity" }
+            check(isAdAvailable) { "No ad is loaded" }
             showAd(activity, onUserRewarded)
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -190,7 +184,6 @@ class VungleRewardedAd(
             return with(context, context.getString(placementIdRes))
         }
 
-        const val TEST_AD_UNIT_ID: String = "R1-9273153"
         const val TAG: String = "VungleRewardedAd"
     }
 }

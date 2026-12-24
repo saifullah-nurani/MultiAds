@@ -22,7 +22,7 @@ class AppLovinInterstitialAd(
     private var mInterstitialAd: MAInterstitialAd? = null
     private var adDelegate: NSObject? = null
 
-    override val isAdAvailable: Boolean get() = mInterstitialAd?.isReady() ?: false
+    override val isAdAvailable: Boolean get() = !adStateManager.isInUse && mInterstitialAd?.isReady() == true
 
     override fun loadAd() {
         if (isAdAvailable) return
@@ -30,11 +30,9 @@ class AppLovinInterstitialAd(
     }
 
     override fun onAdLoad() {
-        if (adConfig?.isTestModeEnabled != true) {
-            require(adUnitId.isNotEmpty()) { "$TAG: adUnitId must not be empty." }
-        }
-        val finalAdUnitId = if (adConfig?.isTestModeEnabled == true) TEST_AD_UNIT_ID else adUnitId
-        mInterstitialAd = MAInterstitialAd(finalAdUnitId)
+        require(adUnitId.isNotEmpty()) { "$TAG: adUnitId must not be empty." }
+        if (adConfig?.isTestModeEnabled == true) noteAppLovinTestMode()
+        mInterstitialAd = MAInterstitialAd(adUnitId)
         val delegate = object : NSObject(), MAAdDelegateProtocol {
             override fun didLoadAd(ad: MAAd) {
                 adStateManager.onAdLoaded()
@@ -85,12 +83,14 @@ class AppLovinInterstitialAd(
 
     override fun showAd(owner: UIViewController) {
         if (isAdAvailable) {
+            adStateManager.onAdShowing()
             mInterstitialAd?.showAdForPlacement(null)
         }
     }
 
     override fun tryShowAd(): Boolean {
         if (isAdAvailable) {
+            adStateManager.onAdShowing()
             mInterstitialAd?.showAdForPlacement(null)
             return true
         }
@@ -107,7 +107,6 @@ class AppLovinInterstitialAd(
             return AppLovinInterstitialAd(adUnitId, null, adConfig)
         }
 
-        const val TEST_AD_UNIT_ID: String = "YOUR_MAX_TEST_AD_UNIT_ID"
         const val TAG: String = "AppLovinInterstitialAd"
     }
 }

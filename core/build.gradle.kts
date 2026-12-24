@@ -24,6 +24,9 @@ kotlin {
         minSdk = 24
 
         withHostTestBuilder {
+        }.configure {
+            // Handler, Log and SystemClock do nothing in unit tests instead of throwing.
+            isReturnDefaultValues = true
         }
 
         withDeviceTestBuilder {
@@ -72,7 +75,9 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
-                api("org.jetbrains.compose.foundation:foundation:1.10.0")
+                api(libs.compose.runtime)
+                api(libs.compose.ui)
+                implementation(libs.compose.animation.core)
                 implementation(libs.kotlin.stdlib)
                 // Add KMP dependencies here
             }
@@ -87,7 +92,9 @@ kotlin {
         androidMain {
             dependencies {
                 implementation(libs.androidx.lifecycle.runtime.ktx)
-                implementation(libs.androidx.fragment.ktx)
+                implementation(libs.androidx.fragment)
+                // The SDKs read the advertising id and app set id through these. Vungle and Pangle need
+                // them but do not bring them.
                 api(libs.ads.identifier)
                 api(libs.play.services.appset)
                 api(libs.play.services.basement)

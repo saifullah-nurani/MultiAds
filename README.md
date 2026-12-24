@@ -4,14 +4,14 @@
 
 **A Premium, Lightweight & Mediated Kotlin Multiplatform Ad Library for Android and iOS**
 
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-blue.svg?style=for-the-badge&logo=kotlin)](http://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.3.10-blue.svg?style=for-the-badge&logo=kotlin)](http://kotlinlang.org)
 [![KMP](https://img.shields.io/badge/KMP-Supported-purple.svg?style=for-the-badge&logo=kotlin)](https://kotlinlang.org/docs/multiplatform.html)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.saifullah-nurani.ads/multi-ads?style=for-the-badge&color=brightgreen)](https://central.sonatype.com/artifact/io.github.saifullah-nurani.ads/multi-ads)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 
 ---
 
-🤖 **Android (SDK 21+)** &nbsp;•&nbsp; 🍏 **iOS (14.1+)** &nbsp;•&nbsp; 🎨 **Compose Multiplatform** &nbsp;•&nbsp; ⚡ **Waterfall Mediation**
+🤖 **Android (SDK 24+)** &nbsp;•&nbsp; 🍏 **iOS (14.1+)** &nbsp;•&nbsp; 🎨 **Compose Multiplatform** &nbsp;•&nbsp; ⚡ **Waterfall Mediation**
 
 </div>
 
@@ -20,11 +20,11 @@
 ### Key Features 🌟
 
 - **⚡ Unified Mediation (Waterfall)**: Prioritized loading, concurrent network requests, and automatic fallbacks on ad load failure.
-- **🎨 Compose Multiplatform UI**: Ready-to-use Composable UI components for Banner ads (`MultiBannerAd`) and remember-hooks for fullscreen formats.
+- **🎨 Compose Multiplatform UI**: Ready-to-use composables for banner (`MultiBannerAd`) and native (`MultiNativeAd`) ads, and remember-hooks for fullscreen formats.
 - **💎 Pure Platform Native Binding**: Direct integration via native views (`UIView` for iOS, native `FrameLayout` for Android) preventing container rendering issues (like white background/recomposition overlaps).
 - **📦 Modular Design**: Standalone sub-modules for AdMob, AppLovin, Pangle, Vungle, InMobi, and Meta if you don't need waterfall mediation.
 - **🔄 Auto-Orchestrated Lifecycle**: Automatic auto-reload policy management, state restoration, and background state handling.
-- **📝 Real-time Log Console**: Tagged diagnostic logger (`DefaultAdLogger`) with customizable print callbacks.
+- **📝 Clear logs**: Every message names its ad. Quiet by default, and easy to send to your own logger.
 
 ---
 
@@ -39,7 +39,7 @@
 | **Vungle** | `vungle` | Banner, Interstitial, Rewarded | Liftoff Vungle Ads SDK implementation |
 | **InMobi** | `inmobi` | Banner, Interstitial, Rewarded | InMobi Ads SDK implementation |
 | **Meta** | `man` | Banner, Interstitial, Rewarded | Meta Audience Network SDK implementation |
-| **Waterfall** | `multi-ads` | Mediation Banner, Interstitial, Rewarded, App Open | Priority-concurrency mediated waterfall orchestration |
+| **Waterfall** | `multi-ads` | Mediation Banner, Native, Interstitial, Rewarded, App Open | Priority-concurrency mediated waterfall orchestration |
 
 ---
 
@@ -108,15 +108,33 @@ dependencies {
 
 ## R8 / ProGuard
 
-`consumer-rules.pro` is already bundled in every published module.
+You don't need any rules. The library uses no reflection, so R8 can shrink all of it. Each ad SDK brings its own rules, and the `admob` and `vungle` modules add the few that are missing there.
 
-That means:
+## Logging
 
-- public models/config classes are already kept
-- module API packages are already protected
-- required SDK keep rules are already included
+By default only errors are written, to logcat on Android and to Xcode's console on iOS, under the tag `MultiAds`. While developing, turn on every step:
 
-In normal usage you do **not** need to manually copy extra ProGuard rules from this repo into your app.
+```kotlin
+AdLog.level = AdLogLevel.DEBUG // or NONE
+```
+
+```
+MultiInterstitialAd: ADMOB: loading
+MultiInterstitialAd: ready from ADMOB
+```
+
+With several ads of the same kind, set `tag` to tell them apart in the log.
+
+To send the messages of an ad somewhere else, give it an `AdLogger`. It gets everything, whatever the level is:
+
+```kotlin
+val crashLogger = object : AdLogger {
+    override fun d(message: String?) {}
+    override fun e(message: String?) = myCrashTool.log(message.orEmpty())
+}
+
+MultiBannerAd(waterfallConfig = config, adLogger = crashLogger)
+```
 
 ## Initialization
 
@@ -184,6 +202,32 @@ InMobiAds.init(
 
 MetaAudienceNetworkAds.init(context)
 ```
+
+The waterfall and the AdMob classes wait until their SDK is up, so you can request ads right away.
+With another network on its own, start loading in `onComplete`.
+
+## Test ads
+
+`testModeEnabled = true` works differently for each network, because not all of them have public test ids:
+
+| Network | What you need |
+|---|---|
+| AdMob, Meta | Nothing, test mode always gives test ads |
+| Pangle | Start the SDK with `PangleTestIds.APP`. With your own app id, add your phone as a test device in the dashboard |
+| AppLovin | Your own SDK key and ad units, and your phone's advertising id at init |
+| InMobi | Turn on test mode for the placement in the dashboard |
+| Vungle | Turn on test mode for the app, or add your phone as a test device, in the dashboard |
+
+```kotlin
+AppLovinAds.init(
+    context = context,
+    androidSdkKey = "ANDROID_SDK_KEY",
+    iosSdkKey = "IOS_SDK_KEY",
+    testDeviceIds = listOf("YOUR_ADVERTISING_ID")
+)
+```
+
+Without these steps you get live ads, and clicking your own live ads can get your account closed. The log warns you once.
 
 ## Shared property helpers
 
@@ -430,6 +474,8 @@ val rewarded = rememberMultiRewardedAd(
 )
 ```
 
+`MultiRewardedInterstitialAd` works with AdMob only; other networks in its waterfall are skipped.
+
 ### Banner
 
 The banner is kept for the screen (navigation entry or activity). Recomposition, scrolling it
@@ -490,115 +536,208 @@ MultiBannerAd(
 )
 ```
 
+### Ads in a list
+
+To place ads inside a `LazyColumn` or `LazyRow`, use `itemsWithBannerAds`. An ad goes after every
+`repeatEvery` items, the first after `firstAt`, and the list never ends on an ad. Each ad keeps its
+own loaded banner across scrolling, and your content indices stay untouched.
+
+```kotlin
+import androidx.compose.foundation.lazy.LazyColumn
+import io.github.saifullah.nurani.ads.multi.compose.itemsWithBannerAds
+
+LazyColumn {
+    itemsWithBannerAds(
+        items = articles,
+        waterfallConfig = waterfall,
+        repeatEvery = 5,
+        firstAt = 3,
+        itemKey = { it.id }
+    ) { article ->
+        ArticleRow(article)
+    }
+}
+```
+
+For the common case there is a ready-made list:
+
+```kotlin
+import io.github.saifullah.nurani.ads.multi.compose.LazyAdsColumn
+
+LazyAdsColumn(
+    items = articles,
+    waterfallConfig = waterfall,
+    repeatEvery = 5
+) { article ->
+    ArticleRow(article)
+}
+```
+
+`LazyAdsRow` is the same for a row. In-feed ads default to a 300x250 rectangle that expands only
+once filled; pass `adConfig` to change the size. To keep more off-screen ads loaded while scrolling,
+raise `maxRetainedAds` (or wrap a hand-built list in `ProvideAdListCapacity`).
+
+### Native ads
+
+`MultiNativeAd` fills a native ad from the waterfall and draws it with one of the built-in
+templates. It takes no space until an ad has loaded. All six networks are supported on Android and
+iOS.
+
+```kotlin
+import io.github.saifullah.nurani.ads.core.NativeAdTemplate
+import io.github.saifullah.nurani.ads.multi.compose.MultiNativeAd
+
+MultiNativeAd(
+    waterfallConfig = waterfall,
+    template = NativeAdTemplate.MEDIUM
+)
+```
+
+| Template | Layout |
+|---|---|
+| `SMALL` | One row: icon, text and button. No image or video. |
+| `TEXT` | Icon, headline, text and a wide button. No image or video. |
+| `APP` | A big icon with everything centred below it. No image or video. |
+| `SIDE` | A small image or video, with the text and button next to it. |
+| `TILE` | Image or video, headline and button. Good for narrow cards. |
+| `MEDIUM` | Icon and headline, then the image or video, text and button. |
+| `LARGE` | Image or video first, then the rest. |
+| `FEED` | Image or video with `SMALL`'s row below it. |
+| `ARTICLE` | Headline and text, then the image or video and the button. No icon. |
+
+If none of them fits, put your own together:
+
+```kotlin
+import io.github.saifullah.nurani.ads.core.nativeAdTemplate
+
+val myTemplate = nativeAdTemplate {
+    media(heightDp = 200)
+    row {
+        icon(sizeDp = 48)
+        column {
+            headline(maxLines = 1)
+            rating()
+        }
+        button()
+    }
+    body(maxLines = 2)
+}
+```
+
+A template needs a headline, a button, and an icon or media. Anything the ad doesn't have takes no
+space. Create it once, outside your composables.
+
+Pass a config to change the colours, text sizes, corners, border and padding, or the "Ad" label and
+where it sits:
+
+```kotlin
+import androidx.compose.ui.graphics.Color
+import io.github.saifullah.nurani.ads.core.AdBadgePosition
+import io.github.saifullah.nurani.ads.core.NativeAdStyle
+import io.github.saifullah.nurani.ads.core.NativeAdTemplate
+import io.github.saifullah.nurani.ads.multi.compose.MultiNativeAd
+import io.github.saifullah.nurani.ads.multi.models.multiNativeAdConfig
+
+MultiNativeAd(
+    waterfallConfig = waterfall,
+    config = multiNativeAdConfig {
+        style = NativeAdStyle(
+            template = NativeAdTemplate.LARGE,
+            badgeText = "Ad",
+            badgePosition = AdBadgePosition.TOP_END,
+            borderColor = Color.LightGray,
+            headlineSizeSp = 16,
+            callToActionCornerRadiusDp = 20
+        )
+    }
+)
+```
+
+Colours you leave out follow the system's light or dark theme. The label can't be blank, because
+every network requires one.
+
+To place native ads in a list, use `itemsWithNativeAds`, which works like `itemsWithBannerAds`:
+
+```kotlin
+LazyColumn {
+    itemsWithNativeAds(
+        items = articles,
+        waterfallConfig = waterfall,
+        repeatEvery = 6,
+        itemKey = { it.id }
+    ) { article ->
+        ArticleRow(article)
+    }
+}
+```
+
+A few things to know about the networks:
+
+- Meta: templates without an image or video need a Native Banner placement, the others a Native one.
+- AppLovin: the MAX ad unit has to be a native one with the "Manual" template.
+- Pangle: pictures come from TikTok's servers, so they stay empty on networks that block TikTok.
+- Test ads: see [Test ads](#test-ads).
+
 ### Multi callbacks
 
 `multi-ads` supports network-aware callbacks:
 
 - `MultiAdLoadCallback`
 - `MultiAdContentCallback`
-- `MultiAdListener` for banners
+- `MultiAdListener` for banners and native ads
 
 These callbacks tell you which network actually loaded or showed the ad.
 
-### App open support in waterfall
+### App open ads
 
-`MultiAppOpenAd` supports AdMob, AppLovin and Pangle; `MultiRewardedInterstitialAd` supports
-AdMob. Other networks in those waterfalls are skipped.
-
-Auto show (below) shows the ad only when the app comes to the foreground: cold start or return
-from background. Returning from another in-app screen, a permission dialog or another full-screen
-ad does not show it, and only one full-screen ad from this library is on screen at a time.
-
-Example:
+AdMob, AppLovin and Pangle have them. Register once: the library loads the ad, shows it when
+somebody comes back to the app, and loads the next one.
 
 ```kotlin
-val appOpenWaterfall = waterfallConfig {
-    maxConcurrentLoads(2)
+val waterfall = waterfallConfig {
     admob("ADMOB_APP_OPEN_ID", 1)
     applovin("APPLOVIN_APP_OPEN_ID", 2)
 }
-
-val appOpenAd = MultiAppOpenAd(context).apply {
-    waterfallConfig = appOpenWaterfall
-    testModeEnabled = true
-    tag = "app-open-session"
-}
-
-appOpenAd.loadAd()
 ```
 
-## Native app-open auto show
-
-Compose app-open helpers were removed. Use native registration APIs instead.
-
-### Android
-
-Available in:
-
-- `AdmobNativeAppOpen`
-- `AppLovinNativeAppOpen`
-- `PangleNativeAppOpen`
-- `MultiNativeAppOpen`
-
-Example:
+Android, in `Application.onCreate` or after the user gave consent:
 
 ```kotlin
-import android.app.Application
-import androidx.lifecycle.Lifecycle
-import io.github.saifullah.nurani.ads.admob.AdmobNativeAppOpen
-
-AdmobNativeAppOpen.register(
-    application = application,
-    adUnitId = "APP_OPEN_ID",
-    initialLoad = true,
-    testModeEnabled = true
-) {
-    anyActivity()
-    // or:
-    // activity<MainActivity>(Lifecycle.Event.ON_RESUME)
-    // fragment<HomeFragment>(Lifecycle.Event.ON_RESUME)
+MultiNativeAppOpen.register(application = this, waterfallConfig = waterfall) {
+    anyActivity { it !is PaymentActivity }
+    minTimeAway = 30.seconds
+    minTimeBetweenAds = 2.minutes
 }
 ```
 
-### iOS
-
-Available in:
-
-- `AdmobNativeAppOpen`
-- `AppLovinNativeAppOpen`
-- `PangleNativeAppOpen`
-- `MultiNativeAppOpen`
-
-Example:
+iOS, keep the handle for as long as ads should show:
 
 ```kotlin
-import io.github.saifullah.nurani.ads.admob.AdmobNativeAppOpen
-import io.github.saifullah.nurani.ads.core.IosAppOpenLifecycleState
-
-val handle = AdmobNativeAppOpen.register(
-    adUnitId = "APP_OPEN_ID",
-    initialLoad = true,
-    testModeEnabled = true
-) {
+val appOpen = MultiNativeAppOpen.register(waterfall) {
     appDidBecomeActive()
-    // or:
-    // appWillEnterForeground()
-    // viewController<MyViewController>(IosAppOpenLifecycleState.VIEW_DID_APPEAR)
+    minTimeAway = 30.seconds
 }
 ```
 
-If you use view-controller based rules, forward lifecycle manually:
+You get at most one ad per return, and only if it is already loaded. Switching screens, rotating,
+permission dialogs and closing another ad of this library never trigger one.
+
+For a cold start, show the ad on your loading screen, before any content:
 
 ```kotlin
-handle.notifyViewWillAppear(viewController)
-handle.notifyViewDidAppear(viewController)
+appOpenAd.showWhenReady(activity, timeoutMillis = 4_000)
+openHome()
 ```
 
-Dispose when no longer needed:
+It returns once the ad is closed, or right away if there is none. `appOpenAd` is what `register`
+returns on Android, and `appOpen.ad` on iOS.
 
-```kotlin
-handle.dispose()
-```
+- Other rules: `activity<T>()`, `fragment<T>()`, and `viewController<T>()` on iOS, where you call
+  `appOpen.notifyViewDidAppear(this)` from `viewDidAppear`.
+- Turn it off, for example after a purchase, with `AppOpenAdLifecycleManager.dispose()` or
+  `appOpen.dispose()`.
+- For a single network use `AdmobNativeAppOpen`, `AppLovinNativeAppOpen` or `PangleNativeAppOpen`.
+- Google suggests waiting until people have used the app a few times before the first one.
 
 ## Android SDK setup reminders
 
@@ -616,7 +755,8 @@ The `sample` module contains working showcase screens for:
 
 - standalone networks
 - multi-network waterfall
-- banner, interstitial, rewarded, and app-open scenarios
+- banner, native, interstitial, rewarded, and app-open scenarios
+- ads inside a scrolling list
 
 ## License
 

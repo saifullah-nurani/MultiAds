@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(BetaInteropApi::class, ExperimentalForeignApi::class, ExperimentalNativeApi::class)
 
 package io.github.saifullah.nurani.ads.core
 
@@ -9,8 +9,11 @@ import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationState
 import platform.UIKit.UIViewController
-import platform.UIKit.UIWindow
-import kotlin.reflect.KClass
+import kotlinx.cinterop.BetaInteropApi
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCClass
+import kotlin.experimental.ExperimentalNativeApi
+import kotlin.native.ref.WeakReference
 
 enum class IosAppOpenLifecycleState {
     DID_BECOME_ACTIVE,
@@ -19,7 +22,8 @@ enum class IosAppOpenLifecycleState {
     VIEW_DID_APPEAR
 }
 
-class IosAppOpenAutoShowBuilder internal constructor() {
+/** Says when an app open ad may show after the app comes to the foreground. */
+class IosAppOpenAutoShowBuilder internal constructor() : AppOpenAutoShowBuilder() {
     internal val appStates = mutableSetOf<IosAppOpenLifecycleState>()
     internal val viewControllerRules = mutableListOf<ViewControllerRule>()
 
@@ -31,71 +35,92 @@ class IosAppOpenAutoShowBuilder internal constructor() {
         appStates += IosAppOpenLifecycleState.WILL_ENTER_FOREGROUND
     }
 
-    fun viewController(
-        controllerClass: KClass<out UIViewController>,
+    /**
+     * Shows the ad on the view controllers that meet [condition]. iOS does not announce them by
+     * itself: call [IosAppOpenAutoShowHandle.notifyViewDidAppear] from their `viewDidAppear`.
+     */
+    fun anyViewController(
         state: IosAppOpenLifecycleState = IosAppOpenLifecycleState.VIEW_DID_APPEAR,
         condition: (UIViewController) -> Boolean = { true }
     ) {
-        viewControllerRules += ViewControllerRule(controllerClass, state, condition)
+        viewControllerRules += ViewControllerRule(state, condition)
+    }
+
+    /** The same for one class: `MyViewController.self` in Swift. */
+    fun viewController(
+        controllerClass: ObjCClass,
+        state: IosAppOpenLifecycleState = IosAppOpenLifecycleState.VIEW_DID_APPEAR,
+        condition: (UIViewController) -> Boolean = { true }
+    ) {
+        anyViewController(state) { it.isKindOfClass(controllerClass) && condition(it) }
     }
 
     inline fun <reified T : UIViewController> viewController(
         state: IosAppOpenLifecycleState = IosAppOpenLifecycleState.VIEW_DID_APPEAR,
         noinline condition: (T) -> Boolean = { true }
     ) {
-        viewController(T::class, state) { controller -> condition(controller as T) }
+        anyViewController(state) { it is T && condition(it) }
     }
 
-    internal data class ViewControllerRule(
-        val controllerClass: KClass<out UIViewController>,
+    internal class ViewControllerRule(
         val state: IosAppOpenLifecycleState,
         val condition: (UIViewController) -> Boolean
     )
 }
 
+/** Keeps auto show running until [dispose]. */
 class IosAppOpenAutoShowHandle internal constructor(
-    private val ad: AppOpenAd,
-    private val appStates: Set<IosAppOpenLifecycleState>,
-    private val viewControllerRules: List<IosAppOpenAutoShowBuilder.ViewControllerRule>,
-    private val observerTokens: List<Any>
+    private val autoShow: AppOpenAutoShow,
+    private val rules: IosAppOpenAutoShowBuilder,
+    initialLoad: Boolean,
 ) {
-    // True on cold start and after the app went to the background. "Did become active" also
-    // fires after system alerts and Control Center; those must not show an ad. When binding
-    // happens while the app is already active, that launch is over: wait for the next foreground.
-    private var foregroundPending =
-        UIApplication.sharedApplication.applicationState != UIApplicationState.UIApplicationStateActive
+    // "Did become active" also fires after system alerts and Control Center; those are no return
+    // to the foreground.
+    private var isInForeground: Boolean
+    private var lastAppeared: WeakReference<UIViewController>? = null
+    private val observers: List<Any>
 
-    internal fun onEnteredBackground() {
-        foregroundPending = true
-        ad.onStop()
+    init {
+        val state = UIApplication.sharedApplication.applicationState
+        // Bound while the app is in use: that visit is over, the next one counts.
+        isInForeground = state == UIApplicationState.UIApplicationStateActive
+        if (state == UIApplicationState.UIApplicationStateInactive) onForeground()
+        if (initialLoad) autoShow.loadFirstAd(isAppOpen = state != UIApplicationState.UIApplicationStateBackground)
+        observers = listOf(
+            observe(UIApplicationWillEnterForegroundNotification) {
+                onForeground()
+                notify(IosAppOpenLifecycleState.WILL_ENTER_FOREGROUND)
+            },
+            observe(UIApplicationDidBecomeActiveNotification) {
+                // Not every launch announces the foreground first.
+                if (!isInForeground) onForeground()
+                notify(IosAppOpenLifecycleState.DID_BECOME_ACTIVE)
+                screenOnTop()?.let {
+                    notify(IosAppOpenLifecycleState.VIEW_WILL_APPEAR, it)
+                    notify(IosAppOpenLifecycleState.VIEW_DID_APPEAR, it)
+                }
+            },
+            observe(UIApplicationDidEnterBackgroundNotification) {
+                isInForeground = false
+                autoShow.onBackground()
+            },
+        )
     }
 
     fun notify(state: IosAppOpenLifecycleState, viewController: UIViewController? = null) {
-        when (state) {
+        if (!autoShow.isWaiting) return
+        val matches = when (state) {
             IosAppOpenLifecycleState.DID_BECOME_ACTIVE,
-            IosAppOpenLifecycleState.WILL_ENTER_FOREGROUND -> {
-                if (state in appStates && foregroundPending) {
-                    foregroundPending = false
-                    showOrLoad(viewController ?: currentTopViewController())
-                }
-            }
+            IosAppOpenLifecycleState.WILL_ENTER_FOREGROUND -> state in rules.appStates
 
             IosAppOpenLifecycleState.VIEW_WILL_APPEAR,
-            IosAppOpenLifecycleState.VIEW_DID_APPEAR -> {
-                val controller = viewController ?: return
-                // Like the app states: once per foreground, not every time the screen appears.
-                if (!foregroundPending) return
-                val matched = viewControllerRules.any { rule ->
-                    rule.state == state &&
-                        rule.controllerClass.isInstance(controller) &&
-                        rule.condition(controller)
-                }
-                if (matched) {
-                    foregroundPending = false
-                    showOrLoad(controller)
-                }
+            IosAppOpenLifecycleState.VIEW_DID_APPEAR -> viewController != null && rules.viewControllerRules.any { rule ->
+                rule.state == state && rule.condition(viewController)
             }
         }
+        if (!matches) return
+        val controller = viewController ?: topViewController() ?: return
+        autoShow.onMatch { autoShow.ad.showAd(controller) }
     }
 
     fun notifyViewWillAppear(viewController: UIViewController) {
@@ -103,77 +128,40 @@ class IosAppOpenAutoShowHandle internal constructor(
     }
 
     fun notifyViewDidAppear(viewController: UIViewController) {
+        lastAppeared = WeakReference(viewController)
         notify(IosAppOpenLifecycleState.VIEW_DID_APPEAR, viewController)
     }
 
+    /** A screen that is already open does not appear again when the app comes back. */
+    private fun screenOnTop(): UIViewController? =
+        lastAppeared?.get()?.takeIf { it.viewIfLoaded?.window != null && it.presentedViewController == null }
+
+    /**
+     * Stops auto show and destroys the ad, for example after the user bought an ad-free version.
+     */
     fun dispose() {
-        observerTokens.forEach { token ->
-            NSNotificationCenter.defaultCenter.removeObserver(token)
-        }
-        ad.onStop()
-        ad.onDestroy()
+        observers.forEach { NSNotificationCenter.defaultCenter.removeObserver(it) }
+        autoShow.dispose()
     }
 
-    private fun showOrLoad(viewController: UIViewController?) {
-        ad.onStart()
-        if (ad.isAdAvailable && viewController != null) {
-            ad.showAd(viewController)
-        } else {
-            ad.loadAd()
-        }
+    private fun onForeground() {
+        isInForeground = true
+        autoShow.onForeground()
     }
+
+    private fun observe(name: String?, block: () -> Unit): Any =
+        NSNotificationCenter.defaultCenter.addObserverForName(name = name, `object` = null, queue = null) { block() }
 }
 
+/**
+ * Shows this ad when the app comes back to the foreground, until the returned handle is disposed.
+ *
+ * @param initialLoad Load the first ad now, or when the app is opened if it is not open yet.
+ */
 fun <T : AppOpenAd> T.bindToIosAppOpenAutoShow(
-    configure: IosAppOpenAutoShowBuilder.() -> Unit = {
-        appDidBecomeActive()
-    }
+    initialLoad: Boolean = false,
+    configure: IosAppOpenAutoShowBuilder.() -> Unit = { appDidBecomeActive() }
 ): IosAppOpenAutoShowHandle {
-    val builder = IosAppOpenAutoShowBuilder().apply(configure)
-    val center = NSNotificationCenter.defaultCenter
-    val tokens = mutableListOf<Any>()
-
-    val handle = IosAppOpenAutoShowHandle(
-        ad = this,
-        appStates = builder.appStates.toSet(),
-        viewControllerRules = builder.viewControllerRules.toList(),
-        observerTokens = tokens
-    )
-
-    tokens += center.addObserverForName(
-        name = UIApplicationDidEnterBackgroundNotification,
-        `object` = null,
-        queue = null
-    ) { handle.onEnteredBackground() }
-
-    if (IosAppOpenLifecycleState.DID_BECOME_ACTIVE in builder.appStates) {
-        tokens += center.addObserverForName(
-            name = UIApplicationDidBecomeActiveNotification,
-            `object` = null,
-            queue = null
-        ) { handle.notify(IosAppOpenLifecycleState.DID_BECOME_ACTIVE) }
-    }
-
-    if (IosAppOpenLifecycleState.WILL_ENTER_FOREGROUND in builder.appStates) {
-        tokens += center.addObserverForName(
-            name = UIApplicationWillEnterForegroundNotification,
-            `object` = null,
-            queue = null
-        ) { handle.notify(IosAppOpenLifecycleState.WILL_ENTER_FOREGROUND) }
-    }
-
-    return handle
-}
-
-private fun currentTopViewController(): UIViewController? {
-    val app = UIApplication.sharedApplication
-    // keyWindow can be nil with scenes while the app is becoming active; fall back to any window.
-    val window = app.keyWindow
-        ?: app.windows.firstOrNull { (it as? UIWindow)?.isKeyWindow() == true } as? UIWindow
-        ?: app.windows.firstOrNull { (it as? UIWindow)?.rootViewController != null } as? UIWindow
-    var controller = window?.rootViewController
-    while (controller?.presentedViewController != null) {
-        controller = controller.presentedViewController
-    }
-    return controller
+    val rules = IosAppOpenAutoShowBuilder().apply(configure)
+    return IosAppOpenAutoShowHandle(AppOpenAutoShow(this, rules), rules, initialLoad)
 }

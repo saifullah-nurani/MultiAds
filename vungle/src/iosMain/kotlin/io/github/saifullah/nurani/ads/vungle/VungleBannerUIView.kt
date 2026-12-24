@@ -31,6 +31,10 @@ class VungleBannerUIView : UIView(frame = CGRectZero.readValue()) {
     }
 
     var logger: AdLogger? = null
+        set(value) {
+            field = value
+            adStateManager?.logger = value
+        }
     var reloadPolicies: Set<AdReloadPolicy> = emptySet()
     var retryRule: AdFailedRetryRule = AdFailedRetryRule.exponentialDefault()
     var keepAdSlot = true
@@ -68,7 +72,7 @@ class VungleBannerUIView : UIView(frame = CGRectZero.readValue()) {
                 reloadPolicies,
                 retryRule,
                 AdRefreshStrategy.disable(),
-                null,
+                logger,
                 Scheduler(),
                 requestTag ?: bannerTag
             ) {
@@ -78,7 +82,6 @@ class VungleBannerUIView : UIView(frame = CGRectZero.readValue()) {
         adStateManager!!.loadAd()
     }
 
-    private val testAdUnitId = "B1-5106071"
 
     private fun loadAdInternally() {
         if (!VungleAds.isInitialized()) {
@@ -92,10 +95,9 @@ class VungleBannerUIView : UIView(frame = CGRectZero.readValue()) {
             }
             return
         }
-        if (!isTestModeEnabled) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId!!.isNotEmpty()) { "placementId must not be empty." }
-        }
+        checkNotNull(placementId) { "placementId must be set." }
+        require(placementId!!.isNotEmpty()) { "placementId must not be empty." }
+        if (isTestModeEnabled) noteVungleTestMode()
         destroyBanner(resetStateManager = false)
         if (bannerView == null) {
             val vSize = when {
@@ -103,11 +105,9 @@ class VungleBannerUIView : UIView(frame = CGRectZero.readValue()) {
                 currentAdSize.height >= 90 -> VungleAdSize.VungleAdSizeLeaderboard()
                 else -> VungleAdSize.VungleAdSizeBannerRegular()
             }
-            val finalPlacementId = if (isTestModeEnabled) testAdUnitId else placementId ?: ""
-            bannerView = VungleBanner(placementId = finalPlacementId, vungleAdSize = vSize)
+            bannerView = VungleBanner(placementId = placementId ?: "", vungleAdSize = vSize)
             val delegate = object : NSObject(), VungleBannerDelegateProtocol {
                 override fun bannerAdDidLoad(banner: VungleBanner) {
-                    log("Banner loaded")
                     isBannerReadyToPresent = true
                     adStateManager?.onAdLoaded()
                     adListener?.onAdLoaded()
@@ -116,7 +116,6 @@ class VungleBannerUIView : UIView(frame = CGRectZero.readValue()) {
                 }
 
                 override fun bannerAdDidFailToLoad(banner: VungleBanner, withError: NSError) {
-                    log("Load failed ${withError.localizedDescription}")
                     val error = AdError(0, withError.localizedDescription ?: "Unknown error")
                     adStateManager?.onAdFailedToLoad(error)
                     if (adStateManager?.isRetryingAdFailedLoad != true) {
@@ -130,6 +129,7 @@ class VungleBannerUIView : UIView(frame = CGRectZero.readValue()) {
                 override fun bannerAdDidPresent(banner: VungleBanner) {
                     isBannerPresented = true
                     adStateManager?.onAdDisplayed()
+                    adListener?.onAdDisplayed()
                     layoutEmbeddedBannerViews()
                 }
 
@@ -139,10 +139,12 @@ class VungleBannerUIView : UIView(frame = CGRectZero.readValue()) {
 
                 override fun bannerAdDidClick(banner: VungleBanner) {
                     adStateManager?.onAdClicked()
+                    adListener?.onAdClicked()
                 }
 
                 override fun bannerAdDidClose(banner: VungleBanner) {
                     adStateManager?.onAdDismissed()
+                    adListener?.onAdDismissed()
                 }
                 
                 override fun bannerAdDidTrackImpression(banner: VungleBanner) {}
@@ -201,10 +203,6 @@ class VungleBannerUIView : UIView(frame = CGRectZero.readValue()) {
             adStateManager?.onDestroy()
             adStateManager = null
         }
-    }
-
-    private fun log(msg: String) {
-        logger?.d("$bannerTag : $msg")
     }
 
     private fun layoutEmbeddedBannerViews() {

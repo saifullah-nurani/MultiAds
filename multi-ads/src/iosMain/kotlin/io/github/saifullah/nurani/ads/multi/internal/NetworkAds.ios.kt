@@ -13,6 +13,7 @@ import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AdState
 import io.github.saifullah.nurani.ads.core.compose.PlatformActivity
 import io.github.saifullah.nurani.ads.core.compose.PlatformContext
+import io.github.saifullah.nurani.ads.core.topViewController
 import io.github.saifullah.nurani.ads.inmobi.InMobiInterstitialAd
 import io.github.saifullah.nurani.ads.inmobi.InMobiRewardedAd
 import io.github.saifullah.nurani.ads.man.MetaInterstitialAd
@@ -24,9 +25,6 @@ import io.github.saifullah.nurani.ads.pangle.PangleInterstitialAd
 import io.github.saifullah.nurani.ads.pangle.PangleRewardedAd
 import io.github.saifullah.nurani.ads.vungle.VungleInterstitialAd
 import io.github.saifullah.nurani.ads.vungle.VungleRewardedAd
-import platform.UIKit.UIApplication
-import platform.UIKit.UIViewController
-import platform.UIKit.UIWindow
 
 internal actual fun createNetworkFullScreenAd(
     context: PlatformContext,
@@ -66,14 +64,3 @@ internal actual fun createNetworkFullScreenAd(
 }
 
 internal actual fun findPresenter(context: PlatformContext): PlatformActivity? = topViewController()
-
-internal fun topViewController(): UIViewController? {
-    val app = UIApplication.sharedApplication
-    val window = app.keyWindow
-        ?: app.windows.firstOrNull { (it as? UIWindow)?.isKeyWindow() == true } as? UIWindow
-    var controller = window?.rootViewController
-    while (controller?.presentedViewController != null) {
-        controller = controller.presentedViewController
-    }
-    return controller
-}

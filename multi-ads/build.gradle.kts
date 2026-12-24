@@ -18,6 +18,9 @@ kotlin {
         minSdk = 24
 
         withHostTestBuilder {
+        }.configure {
+            // Handler, Log and SystemClock do nothing in unit tests instead of throwing.
+            isReturnDefaultValues = true
         }
 
         withDeviceTestBuilder {

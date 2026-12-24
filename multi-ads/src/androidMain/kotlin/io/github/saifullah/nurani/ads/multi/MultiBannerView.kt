@@ -35,7 +35,6 @@ class MultiBannerView @JvmOverloads constructor(
 
     private var bannerAdSize: BannerAd<AdSize>? = null
     private var testMode = false
-    private var requestTag: String? = null
     private var destroyed = false
 
     private val core = BannerCore(object : BannerPlatform<View> {
@@ -95,7 +94,7 @@ class MultiBannerView @JvmOverloads constructor(
     }
 
     fun setRequestTag(tag: String?) {
-        requestTag = tag
+        core.tag = tag
     }
 
     /** Loads a banner unless one is shown, loading or waiting to retry. */
@@ -130,8 +129,8 @@ class MultiBannerView @JvmOverloads constructor(
 
     private fun createNetworkBanner(config: AdNetworkConfig, listener: BannerAdListener): View? {
         val size = bannerAdSize
-        val tag = requestTag ?: config.network.name
-        val logger = core.adLogger
+        val tag = config.network.name
+        val logger = core.networkLogger
         return try {
             when (config.network) {
                 AdNetwork.ADMOB -> AdmobBannerView(context).apply {
@@ -193,7 +192,7 @@ class MultiBannerView @JvmOverloads constructor(
                 }
             }
         } catch (error: Exception) {
-            logger?.e("MultiBanner: ${config.network} could not be created: ${error.message}")
+            logger.d("${config.network} could not be created: ${error.message}")
             null
         }
     }

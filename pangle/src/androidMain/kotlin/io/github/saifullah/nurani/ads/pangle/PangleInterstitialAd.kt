@@ -6,9 +6,10 @@ import android.os.Handler
 import androidx.annotation.StringRes
 import androidx.lifecycle.LifecycleOwner
 import com.bytedance.sdk.openadsdk.api.interstitial.PAGInterstitialAd
-import com.bytedance.sdk.openadsdk.api.interstitial.PAGInterstitialAdInteractionListener
+import com.bytedance.sdk.openadsdk.api.interstitial.PAGInterstitialAdInteractionCallback
 import com.bytedance.sdk.openadsdk.api.interstitial.PAGInterstitialAdLoadListener
 import com.bytedance.sdk.openadsdk.api.interstitial.PAGInterstitialRequest
+import com.bytedance.sdk.openadsdk.api.model.PAGErrorModel
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AdError
 import io.github.saifullah.nurani.ads.core.Scheduler
@@ -34,10 +35,12 @@ class PangleInterstitialAd(
 
         override fun onAdLoaded(interstitialAd: PAGInterstitialAd) {
             mInterstitialAd = interstitialAd
-            interstitialAd.setAdInteractionListener(object : PAGInterstitialAdInteractionListener {
+            interstitialAd.setAdInteractionCallback(object : PAGInterstitialAdInteractionCallback() {
                 override fun onAdShowed() {
                     adStateManager.onAdShowed()
                     adScreenContentCallback?.onAdShowed()
+                    adStateManager.onAdDisplayed()
+                    adScreenContentCallback?.onAdDisplayed()
                 }
 
                 override fun onAdClicked() {
@@ -46,9 +49,14 @@ class PangleInterstitialAd(
                 }
 
                 override fun onAdDismissed() {
-                    clean()
                     adStateManager.onAdDismissed()
                     adScreenContentCallback?.onAdDismissed()
+                }
+
+                override fun onAdShowFailed(error: PAGErrorModel) {
+                    val adError = PangleUtils.adErrorFrom(error.errorCode, error.errorMessage)
+                    adStateManager.onAdFailedToShow(adError)
+                    adScreenContentCallback?.onAdFailedToShow(adError)
                 }
             })
             adStateManager.onAdLoaded()
@@ -73,12 +81,8 @@ class PangleInterstitialAd(
             adLoadListener?.onAdFailedToLoad(adError)
             return
         }
-        if (!adConfig.isTestModeEnabled) {
-            require(adUnitId.isNotEmpty()) { "$TAG: adUnitId must not be empty." }
-        }
-        val finalAdUnitId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else adUnitId
+        val finalAdUnitId = pangleAdUnit(adUnitId, PangleTestIds.INTERSTITIAL, adConfig.isTestModeEnabled)
         val request = PAGInterstitialRequest()
-        adLogger?.d("Loading Pangle interstitial slot=$finalAdUnitId testMode=${adConfig.isTestModeEnabled}")
         PAGInterstitialAd.loadAd(finalAdUnitId, request, interstitialAdLoadListener)
     }
 
@@ -87,17 +91,18 @@ class PangleInterstitialAd(
     }
 
     override fun showAd(owner: Activity) {
-        if (isAdAvailable) {
-            mInterstitialAd!!.show(owner)
-        }
+        val ad = mInterstitialAd ?: return
+        // An ad can be shown once, so a double tap finds nothing to show.
+        mInterstitialAd = null
+        ad.show(owner)
     }
 
     @Throws(IllegalStateException::class)
     fun showAdOrThrow() {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity)
     }
 
@@ -106,7 +111,7 @@ class PangleInterstitialAd(
             showAdOrThrow()
             return true
         } catch (e: IllegalStateException) {
-            adLogger?.e(e.message)
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -126,7 +131,6 @@ class PangleInterstitialAd(
             return with(context, context.getString(adUnitIdRes))
         }
 
-        const val TEST_AD_UNIT_ID: String = "983581648"
         const val TAG: String = "PangleInterstitialAd"
     }
 }

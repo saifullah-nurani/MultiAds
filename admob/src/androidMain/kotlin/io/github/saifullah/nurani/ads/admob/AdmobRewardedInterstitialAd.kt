@@ -46,7 +46,6 @@ class AdmobRewardedInterstitialAd(
             }
         }
 
-
     override val isAdAvailable: Boolean get() = mRewardedInterstitialAd != null
 
     override fun loadAd() {
@@ -54,13 +53,10 @@ class AdmobRewardedInterstitialAd(
         reloadAd()
     }
 
-    override fun onAdLoad() {
-        RewardedInterstitialAd.load(
-            context,
-            adUnitId,
-            adRequest,
-            rewardedInterstitialAdLoadCallback
-        )
+    override fun onAdLoad() = AdmobAds.whenReady {
+        if (isAdLoading) {
+            RewardedInterstitialAd.load(context, adUnitId, adRequest, rewardedInterstitialAdLoadCallback)
+        }
     }
 
     override fun clean() {
@@ -71,16 +67,15 @@ class AdmobRewardedInterstitialAd(
         showAd(owner = owner, onUserRewarded = {})
     }
 
-
     fun showAd(activity: Activity, listener: OnUserEarnedRewardListener) {
-        if (isAdAvailable) {
-            mRewardedInterstitialAd!!.setImmersiveMode(isImmersiveModeEnabled)
-            mRewardedInterstitialAd!!.fullScreenContentCallback =
-                FullScreenContentCallback(adStateManager, adScreenContentCallback, ::clean)
-            mRewardedInterstitialAd!!.show(activity) {
-                listener.onUserEarnedReward(it)
-                userRewardedCallback?.invoke()
-            }
+        val ad = mRewardedInterstitialAd ?: return
+        // An ad can be shown once, so a double tap finds nothing to show.
+        mRewardedInterstitialAd = null
+        ad.setImmersiveMode(isImmersiveModeEnabled)
+        ad.fullScreenContentCallback = FullScreenContentCallback(adStateManager, adScreenContentCallback)
+        ad.show(activity) {
+            listener.onUserEarnedReward(it)
+            userRewardedCallback?.invoke()
         }
     }
 
@@ -92,9 +87,9 @@ class AdmobRewardedInterstitialAd(
     @Throws(IllegalStateException::class)
     fun showAdOrThrow(listener: OnUserEarnedRewardListener) {
         val activity = findActivity(context)
-        checkNotNull(activity) { "${TAG}: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "${TAG}: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity, listener)
     }
 
@@ -124,9 +119,7 @@ class AdmobRewardedInterstitialAd(
             showAdOrThrow(listener)
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }

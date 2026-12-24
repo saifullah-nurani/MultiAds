@@ -5,10 +5,12 @@ import android.content.Context
 import android.os.Handler
 import androidx.annotation.StringRes
 import androidx.lifecycle.LifecycleOwner
+import com.bytedance.sdk.openadsdk.api.model.PAGErrorModel
 import com.bytedance.sdk.openadsdk.api.open.PAGAppOpenAd
-import com.bytedance.sdk.openadsdk.api.open.PAGAppOpenAdInteractionListener
+import com.bytedance.sdk.openadsdk.api.open.PAGAppOpenAdInteractionCallback
 import com.bytedance.sdk.openadsdk.api.open.PAGAppOpenAdLoadListener
 import com.bytedance.sdk.openadsdk.api.open.PAGAppOpenRequest
+import io.github.saifullah.nurani.ads.core.APP_OPEN_AD_LIFETIME_MILLIS
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AppOpenAd
 import io.github.saifullah.nurani.ads.core.AdError
@@ -20,7 +22,7 @@ class PangleAppOpenAd(
     val adUnitId: String,
     adConfig: AdConfig?,
     handler: Handler?
-) : FullScreenAdState(context, Scheduler(handler), adConfig, TAG), AppOpenAd {
+) : FullScreenAdState(context, Scheduler(handler), adConfig ?: AdConfig.appOpenDefault, TAG), AppOpenAd {
     private var mAppOpenAd: PAGAppOpenAd? = null
 
     private val appOpenAdLoadListener = object : PAGAppOpenAdLoadListener {
@@ -35,10 +37,12 @@ class PangleAppOpenAd(
 
         override fun onAdLoaded(appOpenAd: PAGAppOpenAd) {
             mAppOpenAd = appOpenAd
-            appOpenAd.setAdInteractionListener(object : PAGAppOpenAdInteractionListener {
+            appOpenAd.setAdInteractionCallback(object : PAGAppOpenAdInteractionCallback() {
                 override fun onAdShowed() {
                     adStateManager.onAdShowed()
                     adScreenContentCallback?.onAdShowed()
+                    adStateManager.onAdDisplayed()
+                    adScreenContentCallback?.onAdDisplayed()
                 }
 
                 override fun onAdClicked() {
@@ -47,9 +51,14 @@ class PangleAppOpenAd(
                 }
 
                 override fun onAdDismissed() {
-                    clean()
                     adStateManager.onAdDismissed()
                     adScreenContentCallback?.onAdDismissed()
+                }
+
+                override fun onAdShowFailed(error: PAGErrorModel) {
+                    val adError = PangleUtils.adErrorFrom(error.errorCode, error.errorMessage)
+                    adStateManager.onAdFailedToShow(adError)
+                    adScreenContentCallback?.onAdFailedToShow(adError)
                 }
             })
             adStateManager.onAdLoaded()
@@ -57,10 +66,11 @@ class PangleAppOpenAd(
         }
     }
 
-    override val isAdAvailable: Boolean get() = mAppOpenAd != null
+    override val isAdAvailable: Boolean
+        get() = mAppOpenAd != null && !adStateManager.isAdOlderThan(APP_OPEN_AD_LIFETIME_MILLIS)
 
     override fun loadAd() {
-        if (mAppOpenAd != null) return
+        if (isAdAvailable) return
         reloadAd()
     }
 
@@ -74,10 +84,7 @@ class PangleAppOpenAd(
             adLoadListener?.onAdFailedToLoad(adError)
             return
         }
-        if (!adConfig.isTestModeEnabled) {
-            require(adUnitId.isNotEmpty()) { "$TAG: adUnitId must not be empty." }
-        }
-        val finalAdUnitId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else adUnitId
+        val finalAdUnitId = pangleAdUnit(adUnitId, PangleTestIds.APP_OPEN, adConfig.isTestModeEnabled)
         val request = PAGAppOpenRequest()
         PAGAppOpenAd.loadAd(finalAdUnitId, request, appOpenAdLoadListener)
     }
@@ -87,17 +94,18 @@ class PangleAppOpenAd(
     }
 
     override fun showAd(owner: Activity) {
-        if (isAdAvailable) {
-            mAppOpenAd!!.show(owner)
-        }
+        val ad = mAppOpenAd?.takeIf { isAdAvailable } ?: return
+        // An ad can be shown once, so a double tap finds nothing to show.
+        mAppOpenAd = null
+        ad.show(owner)
     }
 
     @Throws(IllegalStateException::class)
     fun showAdOrThrow() {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity)
     }
 
@@ -106,7 +114,7 @@ class PangleAppOpenAd(
             showAdOrThrow()
             return true
         } catch (e: IllegalStateException) {
-            adLogger?.e(e.message)
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -126,7 +134,6 @@ class PangleAppOpenAd(
             return with(context, context.getString(adUnitIdRes))
         }
 
-        const val TEST_AD_UNIT_ID: String = "983581648"
         const val TAG: String = "PangleAppOpenAd"
     }
 }

@@ -6,6 +6,7 @@ import android.content.Context
 import com.facebook.ads.AudienceNetworkAds
 import io.github.saifullah.nurani.ads.core.AdInitResult
 import io.github.saifullah.nurani.ads.core.AdConfig
+import io.github.saifullah.nurani.ads.core.AdLog
 import io.github.saifullah.nurani.ads.core.AdLogger
 import io.github.saifullah.nurani.ads.core.OnUserRewardedListener
 import io.github.saifullah.nurani.ads.core.compose.PlatformContext
@@ -14,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 actual object MetaAudienceNetworkAds {
     private const val TAG = "MetaAudienceNetworkAds"
+    private val log get() = AdLog(TAG, currentConfig?.adLogger)
 
     private var applicationContext: WeakReference<Context>? = null
     private var currentConfig: Config? = null
@@ -120,7 +122,7 @@ actual object MetaAudienceNetworkAds {
         if (ad != null && ad.isAdAvailable) {
             ad.showAd(activity)
         } else {
-            logError("InterstitialAd not ready to show for placement ID: $placementId")
+            log.e("no interstitial ad ready for $placementId")
         }
     }
 
@@ -152,11 +154,7 @@ actual object MetaAudienceNetworkAds {
         if (ad != null && ad.isAdAvailable) {
             ad.showAd(activity, listener)
         } else {
-            logError("RewardedAd not ready to show for placement ID: $placementId")
+            log.e("no rewarded ad ready for $placementId")
         }
-    }
-
-    private fun logError(message: String) {
-        currentConfig?.adLogger?.e("$TAG: $message")
     }
 }

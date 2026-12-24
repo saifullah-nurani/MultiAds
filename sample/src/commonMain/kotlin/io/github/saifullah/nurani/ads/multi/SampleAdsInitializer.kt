@@ -9,6 +9,7 @@ import io.github.saifullah.nurani.ads.core.compose.PlatformContext
 import io.github.saifullah.nurani.ads.inmobi.InMobiAds
 import io.github.saifullah.nurani.ads.man.MetaAudienceNetworkAds
 import io.github.saifullah.nurani.ads.pangle.PangleAds
+import io.github.saifullah.nurani.ads.pangle.PangleTestIds
 import io.github.saifullah.nurani.ads.vungle.VungleAds
 
 data class SampleAdsKeys(
@@ -31,10 +32,11 @@ fun SampleAdsInitializer(
         iosAppId = "ca-app-pub-3940256099942544~1458002511",
         androidAppKey = "sample",
         iosAppKey = "sample",
+        // InMobi and Vungle ids show live ads until test mode is on in their dashboards: do not click them.
         androidAccountId = "88010002dc5c45d48ba3c5e599d79136",
         iosAccountId = "88010002dc5c45d48ba3c5e599d79136",
-        androidPangleAppId = "8839650",
-        iosPangleAppId = "8839650",
+        androidPangleAppId = PangleTestIds.APP,
+        iosPangleAppId = PangleTestIds.APP,
         androidVungleAppId = "69ece8934bef11f475504020",
         iosVungleAppId = "6a2467f6e25cb91cc0d71511"
     ),

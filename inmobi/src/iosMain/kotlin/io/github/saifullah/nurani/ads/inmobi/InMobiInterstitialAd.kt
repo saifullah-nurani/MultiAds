@@ -6,6 +6,7 @@ import InMobiSDK.IMRequestStatus
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AdError
 import io.github.saifullah.nurani.ads.core.Scheduler
+import io.github.saifullah.nurani.ads.core.topViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.UIKit.UIViewController
 import platform.darwin.NSObject
@@ -21,7 +22,9 @@ class InMobiInterstitialAd(
     private var mInterstitialAd: IMInterstitial? = null
     private var adDelegate: NSObject? = null
 
-    override val isAdAvailable: Boolean get() = mInterstitialAd?.isReady() ?: false
+    override val isAdAvailable: Boolean
+        get() = !adStateManager.isInUse && mInterstitialAd?.isReady() == true &&
+            !adStateManager.isAdOlderThan(AD_LIFETIME_MILLIS)
 
     override fun loadAd() {
         if (isAdAvailable) return
@@ -76,12 +79,10 @@ class InMobiInterstitialAd(
             }
         }
         adDelegate = delegate
-        if (adConfig?.isTestModeEnabled != true) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId != 0L) { "placementId must not be empty." }
-        }
-        val finalPlacementId = if (adConfig?.isTestModeEnabled == true) TEST_AD_UNIT_ID.toLong() else placementId
-        mInterstitialAd = IMInterstitial(placementId = finalPlacementId, delegate = delegate)
+        checkNotNull(placementId) { "placementId must be set." }
+        require(placementId != 0L) { "placementId must not be empty." }
+        if (adConfig?.isTestModeEnabled == true) noteInMobiTestMode()
+        mInterstitialAd = IMInterstitial(placementId = placementId, delegate = delegate)
         mInterstitialAd?.load()
     }
 
@@ -92,12 +93,13 @@ class InMobiInterstitialAd(
 
     override fun showAd(owner: UIViewController) {
         if (isAdAvailable) {
+            adStateManager.onAdShowing()
             mInterstitialAd?.showFrom(owner)
         }
     }
 
     override fun tryShowAd(): Boolean {
-        val root = platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
+        val root = topViewController()
         if (root != null && isAdAvailable) {
             showAd(root)
             return true
@@ -115,7 +117,6 @@ class InMobiInterstitialAd(
             return InMobiInterstitialAd(placementId, null, adConfig)
         }
 
-        const val TEST_AD_UNIT_ID: Long = 10000718549L
         const val TAG: String = "InMobiInterstitialAd"
     }
 }

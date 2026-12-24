@@ -56,6 +56,7 @@ import io.github.saifullah.nurani.ads.inmobi.compose.inMobiPlacementProperties
 import io.github.saifullah.nurani.ads.inmobi.compose.rememberInMobiInterstitialAd
 import io.github.saifullah.nurani.ads.inmobi.compose.rememberInMobiRewardedAd
 import io.github.saifullah.nurani.ads.inmobi.compose.rememberInMobiAdsInit
+import io.github.saifullah.nurani.ads.pangle.PangleTestIds
 
 // Vungle Imports
 import io.github.saifullah.nurani.ads.vungle.compose.VungleBannerAd
@@ -78,6 +79,16 @@ fun PlatformSpecificScreens(screen: String, onBack: () -> Unit): Boolean {
     return when (screen) {
         "MultiAdsWaterfall" -> {
             MultiAdsWaterfallScreen(onBack)
+            true
+        }
+
+        "AdList" -> {
+            AdListScreen(onBack)
+            true
+        }
+
+        "NativeAds" -> {
+            NativeAdScreen(onBack)
             true
         }
 
@@ -453,18 +464,18 @@ fun PangleTestScreen(onBack: () -> Unit) {
     val scrollState = rememberScrollState()
 
     val pangleProperties = pangleAdProperties(
-        androidAdUnitId = "983586240",
-        iosAdUnitId = "983586240"
+        androidAdUnitId = PangleTestIds.BANNER,
+        iosAdUnitId = PangleTestIds.BANNER
     )
 
     val pangleInterstitialProperties = pangleAdProperties(
-        androidAdUnitId = "983581648",
-        iosAdUnitId = "983581648"
+        androidAdUnitId = PangleTestIds.INTERSTITIAL,
+        iosAdUnitId = PangleTestIds.INTERSTITIAL
     )
 
     val pangleRewardedProperties = pangleAdProperties(
-        androidAdUnitId = "983586223",
-        iosAdUnitId = "983586223"
+        androidAdUnitId = PangleTestIds.REWARDED,
+        iosAdUnitId = PangleTestIds.REWARDED
     )
 
     val interstitialAd = rememberPangleInterstitialAd(

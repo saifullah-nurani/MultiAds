@@ -1,23 +1,29 @@
 package io.github.saifullah.nurani.ads.multi.internal
 
+import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AdContentCallback
 import io.github.saifullah.nurani.ads.core.AdError
 import io.github.saifullah.nurani.ads.core.AdLoadCallback
+import io.github.saifullah.nurani.ads.core.AdLog
 import io.github.saifullah.nurani.ads.core.AdLogger
 import io.github.saifullah.nurani.ads.core.AdState
+import io.github.saifullah.nurani.ads.core.FullScreenAds
 import io.github.saifullah.nurani.ads.core.compose.PlatformActivity
 import io.github.saifullah.nurani.ads.core.compose.PlatformContext
-import io.github.saifullah.nurani.ads.core.utils.DefaultAdLogger
 import io.github.saifullah.nurani.ads.multi.models.AdNetworkConfig
 import io.github.saifullah.nurani.ads.multi.models.MultiAdContentCallback
 import io.github.saifullah.nurani.ads.multi.models.MultiAdLoadCallback
 import io.github.saifullah.nurani.ads.multi.models.WaterfallConfig
+import kotlin.time.Duration
 
 /** Shared implementation behind every multi full-screen format. Main thread only. */
 internal class FullScreenController(
     private val context: PlatformContext,
     private val format: FullScreenFormat,
     private val scheduler: TaskScheduler = MainTaskScheduler(),
+    private val createAd: (AdNetworkConfig, AdConfig) -> AdState? = { network, config ->
+        createNetworkFullScreenAd(context, format, network, config)
+    },
 ) {
     var testModeEnabled = false
     var immersiveModeEnabled = false
@@ -30,21 +36,20 @@ internal class FullScreenController(
     var multiAdContentCallback: MultiAdContentCallback? = null
     var onUserRewarded: (() -> Unit)? = null
 
-    private val logger: AdLogger get() = adLogger ?: defaultLogger
-    private val defaultLogger by lazy { DefaultAdLogger(format.label) }
+    private val name get() = tag ?: format.label
+    private val log get() = AdLog(name, adLogger)
 
     private val loader = object : NetworkLoader<AdState> {
         override fun isReady(network: AdNetworkConfig): Boolean = isNetworkReady(network.network)
 
         override fun load(network: AdNetworkConfig, onLoaded: () -> Unit, onFailed: (AdError?) -> Unit): AdState? {
             if (!isNetworkReady(network.network)) {
-                logger.d("${format.label}: skip ${network.network} (SDK not initialized)")
+                log.d("skipped ${network.network}, its SDK is not initialized")
                 return null
             }
-            val config = childAdConfig(testModeEnabled, tag ?: network.network.name, adLogger)
-            val ad = createNetworkFullScreenAd(context, format, network, config) ?: return null
+            val config = childAdConfig(testModeEnabled, network.network.name, networkLogger(name, adLogger))
+            val ad = createAd(network, config) ?: return null
             ad.setAdLoadCallback(AdLoadCallback(onAdFailedToLoad = onFailed, onAdLoaded = onLoaded))
-            logger.d("${format.label}: request ${network.network}")
             try {
                 ad.loadAd()
             } catch (error: Throwable) {
@@ -60,23 +65,23 @@ internal class FullScreenController(
 
     val slot = AdSlot(loader, scheduler, format.defaultExpiryMillis, object : SlotEvents<AdState> {
         override fun onNetworkFailed(network: AdNetworkConfig, error: AdError?) {
-            logger.d("${format.label}: ${network.network} failed: ${error?.message}")
+            log.d("${network.network} failed: ${error?.message}")
             multiAdLoadCallback?.onAdFailedToLoad(network, error)
         }
 
         override fun onLoaded(ad: LoadedAd<AdState>, replaced: LoadedAd<AdState>?) {
-            logger.d("${format.label}: ready from ${ad.network.network}")
+            log.d("ready from ${ad.network.network}")
             multiAdLoadCallback?.onAdLoaded(ad.network)
             adLoadCallback?.onAdLoaded()
         }
 
         override fun onFailed(error: AdError?) {
-            logger.e("${format.label}: waterfall failed: ${error?.message}")
+            log.e("no network had an ad: ${error?.message}")
             adLoadCallback?.onAdFailedToLoad(error)
         }
 
         override fun onExpired(ad: LoadedAd<AdState>) {
-            logger.d("${format.label}: ad from ${ad.network.network} expired")
+            log.d("ad from ${ad.network.network} expired")
         }
     })
 
@@ -88,11 +93,25 @@ internal class FullScreenController(
 
     val loadedNetwork: AdNetworkConfig? get() = slot.current?.network
 
-    fun load() = slot.load()
-    fun reload() = slot.reload()
+    private var session: ShowSession? = null
+
+    fun load() {
+        endLostShow()
+        slot.load()
+    }
+
+    fun reload() {
+        endLostShow()
+        slot.reload()
+    }
+
+    /** SDKs can lose the close. Once no ad covers the app anymore, the next load or show goes on. */
+    private fun endLostShow() {
+        session?.takeIf { it.presented && !FullScreenAds.isShowing }?.close()
+    }
 
     /** Another ad closing less than this long ago also counts as busy (stops app open chaining). */
-    var busyWindowMillis: Long = 0
+    var pauseAfterAd: Duration = Duration.ZERO
 
     fun tryShow(): Boolean {
         val activity = findPresenter(context)
@@ -105,7 +124,8 @@ internal class FullScreenController(
 
     /** Returns true when the show was started; otherwise the content callback got the reason. */
     fun show(activity: PlatformActivity): Boolean {
-        if (FullScreenGuard.isBusy(scheduler.nowMillis(), busyWindowMillis)) {
+        endLostShow()
+        if (FullScreenGuard.isBusy(pauseAfterAd)) {
             reportShowFailure(null, AdError(ERROR_BUSY, "Another full-screen ad is showing", null))
             return false
         }
@@ -116,6 +136,7 @@ internal class FullScreenController(
         }
         val network = loaded.network
         val session = ShowSession(network)
+        this.session = session
         FullScreenGuard.begin()
         loaded.handle.setAdContentCallback(session)
         val started = try {
@@ -125,7 +146,7 @@ internal class FullScreenController(
                 }
             }
         } catch (error: Throwable) {
-            logger.e("${format.label}: show crashed: ${error.message}")
+            log.e("show crashed: ${error.message}")
             false
         }
         if (!started) {
@@ -145,13 +166,14 @@ internal class FullScreenController(
     fun destroy() = slot.destroy()
 
     private fun reportShowFailure(network: AdNetworkConfig?, error: AdError) {
-        logger.e("${format.label}: show failed: ${error.message}")
+        log.e("show failed: ${error.message}")
         adContentCallback?.onAdFailedToShow(error)
         network?.let { multiAdContentCallback?.onAdFailedToShow(it, error) }
     }
 
     private inner class ShowSession(private val network: AdNetworkConfig) : AdContentCallback {
         var presented = false
+            private set
         var watchdog: Cancellable? = null
         private var ended = false
 
@@ -161,24 +183,37 @@ internal class FullScreenController(
             reportShowFailure(network, error ?: AdError(ERROR_NOT_READY, "Show failed", null))
         }
 
+        fun close() {
+            if (ended) return
+            end()
+            adContentCallback?.onAdDismissed()
+            multiAdContentCallback?.onAdDismissed(network)
+        }
+
         private fun end() {
             ended = true
+            session = null
             watchdog?.cancel()
             watchdog = null
-            FullScreenGuard.end(scheduler.nowMillis())
+            if (!presented) FullScreenGuard.end()
             slot.onShowEnded()
+        }
+
+        private fun onPresented() {
+            presented = true
+            FullScreenGuard.end()
         }
 
         override fun onAdShowed() = scheduler.post {
             if (ended) return@post
-            presented = true
+            onPresented()
             adContentCallback?.onAdShowed()
             multiAdContentCallback?.onAdShowed(network)
         }
 
         override fun onAdDisplayed() = scheduler.post {
             if (ended) return@post
-            presented = true
+            onPresented()
             adContentCallback?.onAdDisplayed()
             multiAdContentCallback?.onAdDisplayed(network)
         }
@@ -188,12 +223,7 @@ internal class FullScreenController(
             multiAdContentCallback?.onAdClicked(network)
         }
 
-        override fun onAdDismissed() = scheduler.post {
-            if (ended) return@post
-            end()
-            adContentCallback?.onAdDismissed()
-            multiAdContentCallback?.onAdDismissed(network)
-        }
+        override fun onAdDismissed() = scheduler.post(::close)
 
         override fun onAdFailedToShow(error: AdError?) = scheduler.post { fail(error) }
     }

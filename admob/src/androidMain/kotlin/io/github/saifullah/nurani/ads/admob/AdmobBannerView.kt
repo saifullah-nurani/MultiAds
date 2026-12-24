@@ -150,8 +150,10 @@ class AdmobBannerView @JvmOverloads constructor(
     fun loadAd(request: AdRequest = AdRequest.Builder().build()) {
         this.adRequest =request
         if (stateManager == null) {
-            stateManager = AdStateManager(reloadPolicies, retryRule, disable(), null, Scheduler(null), requestTag ?: TAG) {
-                loadAdInternally(context, adRequest)
+            stateManager = AdStateManager(reloadPolicies, retryRule, disable(), logger, Scheduler(null), requestTag ?: TAG) {
+                AdmobAds.whenReady {
+                    if (stateManager?.isAdLoading == true) loadAdInternally(context, adRequest)
+                }
             }
         }
 
@@ -173,14 +175,12 @@ class AdmobBannerView @JvmOverloads constructor(
         adView!!.setAdSize(currentAdSize)
         adView!!.adListener = object : AdListener() {
             override fun onAdLoaded() {
-                log("Banner loaded")
                 stateManager?.onAdLoaded()
                 adListener?.onAdLoaded()
                 fadeIn()
             }
 
             override fun onAdFailedToLoad(error: LoadAdError) {
-                log("Load failed " + error.message)
                 val error = AdmobUtils.adErrorFrom(error)
                 stateManager?.onAdFailedToLoad(error)
                 if (stateManager?.isRetryingAdFailedLoad != true) {
@@ -191,19 +191,16 @@ class AdmobBannerView @JvmOverloads constructor(
             }
 
             override fun onAdClicked() {
-                log("Ad clicked")
                 adListener?.onAdClicked()
                 stateManager?.onAdClicked()
             }
 
             override fun onAdImpression() {
-                log("Ad Showed")
                 adListener?.onAdDisplayed()
                 stateManager?.onAdDisplayed()
             }
 
             override fun onAdClosed() {
-                log("Ad Dismissed")
                 stateManager?.onAdDismissed()
                 adListener?.onAdDismissed()
             }
@@ -212,8 +209,6 @@ class AdmobBannerView @JvmOverloads constructor(
 
         addView(adView)
         adView!!.loadAd(request)
-
-        log("Loading banner...")
     }
 
     private fun fadeIn() {
@@ -239,12 +234,9 @@ class AdmobBannerView @JvmOverloads constructor(
         }
     }
 
-    private fun log(msg: String?) {
-        logger?.d("$TAG : $msg")
-    }
-
     fun setAdLogger(logger: AdLogger?) {
         this.logger = logger
+        stateManager?.logger = logger
     }
 
     fun setTestModeEnabled(enabled: Boolean) {
@@ -310,7 +302,7 @@ class AdmobBannerView @JvmOverloads constructor(
     }
 
     companion object {
-        const val TEST_AD_UNIT_ID: String = "ca-app-pub-3940256099942544/2435281174"
+        const val TEST_AD_UNIT_ID: String = "ca-app-pub-3940256099942544/6300978111"
 
         const val TAG: String = "AdmobBannerView"
     }

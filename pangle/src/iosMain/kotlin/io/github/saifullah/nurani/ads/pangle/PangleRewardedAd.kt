@@ -8,6 +8,7 @@ import PAGAdSDK.PAGAdProtocolProtocol
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.Scheduler
 import io.github.saifullah.nurani.ads.core.AdError
+import io.github.saifullah.nurani.ads.core.topViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSError
 import platform.UIKit.UIViewController
@@ -23,6 +24,8 @@ class PangleRewardedAd(
     private val adUnitId: String = adUnitId
     private var mRewardedAd: PAGRewardedAd? = null
     private var adDelegate: NSObject? = null
+    // Kept until it closes: the SDK holds neither the ad nor its delegate.
+    private var shown: Any? = null
 
     override val isAdAvailable: Boolean get() = mRewardedAd != null
 
@@ -41,10 +44,7 @@ class PangleRewardedAd(
             adLoadListener?.onAdFailedToLoad(adError)
             return
         }
-        if (!adConfig.isTestModeEnabled) {
-            require(adUnitId.isNotEmpty()) { "$TAG: adUnitId must not be empty." }
-        }
-        val finalAdUnitId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else adUnitId
+        val finalAdUnitId = pangleAdUnit(adUnitId, PangleTestIds.REWARDED, adConfig.isTestModeEnabled)
         PAGRewardedAd.loadAdWithSlotID(finalAdUnitId, PAGRewardedRequest()) { rewardedAd, error ->
             if (error != null || rewardedAd == null) {
                 adStateManager.onAdFailedToLoad(AdError(0, error?.localizedDescription ?: "Unknown error"))
@@ -65,12 +65,17 @@ class PangleRewardedAd(
                         adScreenContentCallback?.onAdClicked()
                     }
                     override fun adDidDismiss(ad: PAGAdProtocolProtocol) {
-                        clean()
+                        shown = null
                         adStateManager.onAdDismissed()
                         adScreenContentCallback?.onAdDismissed()
                     }
+                    override fun adDidShowFail(ad: PAGAdProtocolProtocol, error: NSError) {
+                        shown = null
+                        val adError = AdError(error.code.toInt(), error.localizedDescription)
+                        adStateManager.onAdFailedToShow(adError)
+                        adScreenContentCallback?.onAdFailedToShow(adError)
+                    }
                     override fun rewardedAd(rewardedAd: PAGRewardedAd, userDidEarnReward: PAGRewardModel) {
-                        println("PangleRewardedAd [iOS]: rewardedAd delegate method called. userRewardedCallback is $userRewardedCallback")
                         userRewardedCallback?.invoke()
                     }
                     override fun rewardedAd(rewardedAd: PAGRewardedAd, userEarnRewardFailWithError: NSError) {}
@@ -93,21 +98,23 @@ class PangleRewardedAd(
     }
 
     override fun showAd(onUserRewarded: () -> Unit) {
-        val root = platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
+        val root = topViewController()
         if (root != null && isAdAvailable) {
             showAd(root, onUserRewarded)
         }
     }
 
     override fun showAd(owner: UIViewController, onUserRewarded: () -> Unit) {
-        if (isAdAvailable) {
-            userRewardedCallback = onUserRewarded
-            mRewardedAd?.presentFromRootViewController(owner)
-        }
+        val ad = mRewardedAd ?: return
+        // An ad can be shown once, so a double tap finds nothing to show.
+        shown = ad to adDelegate
+        clean()
+        userRewardedCallback = onUserRewarded
+        ad.presentFromRootViewController(owner)
     }
 
     override fun tryShowAd(): Boolean {
-        val root = platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
+        val root = topViewController()
         if (root != null && isAdAvailable) {
             showAd(root, {})
             return true
@@ -125,7 +132,6 @@ class PangleRewardedAd(
             return PangleRewardedAd(adUnitId, null, adConfig)
         }
 
-        const val TEST_AD_UNIT_ID: String = "983586223"
         const val TAG: String = "PangleRewardedAd"
     }
 }

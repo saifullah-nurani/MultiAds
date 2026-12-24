@@ -1,7 +1,1 @@
-# Pangle public API
--keep class io.github.saifullah.nurani.ads.pangle.** { *; }
--keep interface io.github.saifullah.nurani.ads.pangle.** { *; }
-
-# Pangle SDK
--keep class com.bytedance.sdk.openadsdk.** { *; }
--dontwarn com.bytedance.sdk.openadsdk.**
+# Nothing to keep. The library uses no reflection, and the Pangle SDK brings its own rules.

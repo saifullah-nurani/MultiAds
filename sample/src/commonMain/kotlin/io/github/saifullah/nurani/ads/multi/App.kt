@@ -117,6 +117,20 @@ fun HomeScreen(onNavigateTo: (String) -> Unit) {
             )
 
             NetworkNavigationCard(
+                name = "Feed with Ads",
+                description = "A LazyAdsColumn that drops a waterfall banner between list items, kept across scrolling.",
+                color = Color(0xFF009688),
+                onClick = { onNavigateTo("AdList") }
+            )
+
+            NetworkNavigationCard(
+                name = "Native Ads",
+                description = "Waterfall native ads with small, medium and large templates and a configurable Ad label.",
+                color = Color(0xFFFF9800),
+                onClick = { onNavigateTo("NativeAds") }
+            )
+
+            NetworkNavigationCard(
                 name = "Meta Audience Network",
                 description = "High performing Meta/Facebook banner and full screen ads.",
                 color = Color(0xFF1877F2),

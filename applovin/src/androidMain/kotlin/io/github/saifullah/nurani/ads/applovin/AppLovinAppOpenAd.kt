@@ -19,7 +19,7 @@ class AppLovinAppOpenAd(
     val adUnitId: String,
     adConfig: AdConfig?,
     handler: Handler?
-) : FullScreenAdState(context, Scheduler(handler), adConfig, TAG), AppOpenAd {
+) : FullScreenAdState(context, Scheduler(handler), adConfig ?: AdConfig.appOpenDefault, TAG), AppOpenAd {
     private var mAppOpenAd: MaxGmsAppOpenAd? = null
 
     private val appOpenAdListener = object : MaxAdListener {
@@ -40,6 +40,8 @@ class AppLovinAppOpenAd(
         override fun onAdDisplayed(ad: MaxAd) {
             adStateManager.onAdShowed()
             adScreenContentCallback?.onAdShowed()
+            adStateManager.onAdDisplayed()
+            adScreenContentCallback?.onAdDisplayed()
         }
 
         override fun onAdClicked(ad: MaxAd) {
@@ -61,23 +63,20 @@ class AppLovinAppOpenAd(
         }
     }
 
-    override val isAdAvailable: Boolean get() = mAppOpenAd != null && mAppOpenAd!!.isReady
+    override val isAdAvailable: Boolean get() = !adStateManager.isInUse && mAppOpenAd?.isReady == true
 
     override fun loadAd() {
-        if (mAppOpenAd != null && mAppOpenAd!!.isReady) return
+        if (isAdAvailable) return
         reloadAd()
     }
 
     override fun onAdLoad() {
-        if (!adConfig.isTestModeEnabled) {
-            checkNotNull(adUnitId) { "adUnitId must be set." }
-            require(adUnitId.isNotEmpty()) { "adUnitId must not be empty." }
-        }
-        val activity = findActivity(context) ?: return
+        checkNotNull(adUnitId) { "adUnitId must be set." }
+        require(adUnitId.isNotEmpty()) { "adUnitId must not be empty." }
+        if (adConfig.isTestModeEnabled) noteAppLovinTestMode()
         mAppOpenAd?.destroy()
 
-        val finalAdUnitId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else adUnitId
-        val ad = MaxGmsAppOpenAd(finalAdUnitId, context)
+        val ad = MaxGmsAppOpenAd(adUnitId, context)
         mAppOpenAd = ad
         ad.setListener(appOpenAdListener)
         ad.loadAd()
@@ -90,6 +89,7 @@ class AppLovinAppOpenAd(
 
     override fun showAd(owner: Activity) {
         if (isAdAvailable) {
+            adStateManager.onAdShowing()
             mAppOpenAd!!.showAd()
         }
     }
@@ -97,8 +97,8 @@ class AppLovinAppOpenAd(
     @Throws(IllegalStateException::class)
     fun showAdOrThrow() {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        checkNotNull(activity) { "The context is not an Activity" }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity)
     }
 
@@ -107,7 +107,7 @@ class AppLovinAppOpenAd(
             showAdOrThrow()
             true
         } catch (e: IllegalStateException) {
-            adLogger?.e(e.message)
+            log.e("not shown: ${e.message}")
             false
         }
     }
@@ -127,7 +127,6 @@ class AppLovinAppOpenAd(
             return with(context, context.getString(adUnitIdRes))
         }
 
-        const val TEST_AD_UNIT_ID: String = "YOUR_MAX_TEST_AD_UNIT_ID"
         const val TAG: String = "AppLovinAppOpenAd"
     }
 }

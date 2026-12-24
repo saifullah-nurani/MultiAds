@@ -39,6 +39,8 @@ class AppLovinInterstitialAd(
         override fun onAdDisplayed(ad: MaxAd) {
             adStateManager.onAdShowed()
             adScreenContentCallback?.onAdShowed()
+            adStateManager.onAdDisplayed()
+            adScreenContentCallback?.onAdDisplayed()
         }
 
         override fun onAdClicked(ad: MaxAd) {
@@ -60,23 +62,20 @@ class AppLovinInterstitialAd(
         }
     }
 
-    override val isAdAvailable: Boolean get() = mInterstitialAd != null && mInterstitialAd!!.isReady
+    override val isAdAvailable: Boolean get() = !adStateManager.isInUse && mInterstitialAd?.isReady == true
 
     override fun loadAd() {
-        if (mInterstitialAd != null && mInterstitialAd!!.isReady) return
+        if (isAdAvailable) return
         reloadAd()
     }
 
     override fun onAdLoad() {
-        if (!adConfig.isTestModeEnabled) {
-            checkNotNull(adUnitId) { "adUnitId must be set." }
-            require(adUnitId.isNotEmpty()) { "adUnitId must not be empty." }
-        }
-        val activity = findActivity(context) ?: return
+        checkNotNull(adUnitId) { "adUnitId must be set." }
+        require(adUnitId.isNotEmpty()) { "adUnitId must not be empty." }
+        if (adConfig.isTestModeEnabled) noteAppLovinTestMode()
         mInterstitialAd?.destroy()
         
-        val finalAdUnitId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else adUnitId
-        val ad = MaxInterstitialAd(finalAdUnitId, activity)
+        val ad = MaxInterstitialAd(adUnitId, context)
         mInterstitialAd = ad
         ad.setListener(interstitialAdListener)
         ad.loadAd()
@@ -89,16 +88,17 @@ class AppLovinInterstitialAd(
 
     override fun showAd(owner: Activity) {
         if (isAdAvailable) {
-            mInterstitialAd!!.showAd()
+            adStateManager.onAdShowing()
+            mInterstitialAd!!.showAd(owner)
         }
     }
 
     @Throws(IllegalStateException::class)
     fun showAdOrThrow() {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity)
     }
 
@@ -107,9 +107,7 @@ class AppLovinInterstitialAd(
             showAdOrThrow()
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -129,7 +127,6 @@ class AppLovinInterstitialAd(
             return with(context, context.getString(adUnitIdRes))
         }
 
-        const val TEST_AD_UNIT_ID: String = "YOUR_MAX_TEST_AD_UNIT_ID"
         const val TAG: String = "AppLovinInterstitialAd"
     }
 }

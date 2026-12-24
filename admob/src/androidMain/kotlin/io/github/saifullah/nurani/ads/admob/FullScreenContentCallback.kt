@@ -7,11 +7,9 @@ import io.github.saifullah.nurani.ads.core.AdStateManager
 
 fun FullScreenContentCallback(
     adStateManager: AdStateManager,
-    adContentCallback: AdContentCallback?,
-    cleanUp: () -> Unit
+    adContentCallback: AdContentCallback?
 ) = object : FullScreenContentCallback() {
     override fun onAdFailedToShowFullScreenContent(adError: AdError) {
-        cleanUp()
         val error = AdmobUtils.adErrorFrom(adError)
         adStateManager.onAdFailedToShow(error)
         adContentCallback?.onAdFailedToShow(error)
@@ -23,7 +21,6 @@ fun FullScreenContentCallback(
     }
 
     override fun onAdDismissedFullScreenContent() {
-        cleanUp()
         adStateManager.onAdDismissed()
         adContentCallback?.onAdDismissed()
     }

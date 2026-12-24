@@ -1,3 +1,1 @@
-# Core public API
--keep class io.github.saifullah.nurani.ads.core.** { *; }
--keep interface io.github.saifullah.nurani.ads.core.** { *; }
+# Nothing to keep. The library uses no reflection, so R8 may shrink and rename all of it.

@@ -4,10 +4,12 @@ import PAGAdSDK.PAGLAppOpenAd
 import PAGAdSDK.PAGLAppOpenAdDelegateProtocol
 import PAGAdSDK.PAGAppOpenRequest
 import PAGAdSDK.PAGAdProtocolProtocol
+import io.github.saifullah.nurani.ads.core.APP_OPEN_AD_LIFETIME_MILLIS
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AppOpenAd
 import io.github.saifullah.nurani.ads.core.Scheduler
 import io.github.saifullah.nurani.ads.core.AdError
+import io.github.saifullah.nurani.ads.core.topViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSError
 import platform.UIKit.UIViewController
@@ -18,13 +20,16 @@ class PangleAppOpenAd(
     adUnitId: String,
     uIViewController: UIViewController?,
     adConfig: AdConfig?
-) : FullScreenAdState(uIViewController, Scheduler(), adConfig, TAG), AppOpenAd {
+) : FullScreenAdState(uIViewController, Scheduler(), adConfig ?: AdConfig.appOpenDefault, TAG), AppOpenAd {
 
     private val adUnitId: String = adUnitId
     private var mAppOpenAd: PAGLAppOpenAd? = null
     private var adDelegate: NSObject? = null
+    // Kept until it closes: the SDK holds neither the ad nor its delegate.
+    private var shown: Any? = null
 
-    override val isAdAvailable: Boolean get() = mAppOpenAd != null
+    override val isAdAvailable: Boolean
+        get() = mAppOpenAd != null && !adStateManager.isAdOlderThan(APP_OPEN_AD_LIFETIME_MILLIS)
 
     override fun loadAd() {
         if (isAdAvailable) return
@@ -41,10 +46,7 @@ class PangleAppOpenAd(
             adLoadListener?.onAdFailedToLoad(adError)
             return
         }
-        if (!adConfig.isTestModeEnabled) {
-            require(adUnitId.isNotEmpty()) { "$TAG: adUnitId must not be empty." }
-        }
-        val finalAdUnitId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else adUnitId
+        val finalAdUnitId = pangleAdUnit(adUnitId, PangleTestIds.APP_OPEN, adConfig.isTestModeEnabled)
         PAGLAppOpenAd.loadAdWithSlotID(finalAdUnitId, PAGAppOpenRequest()) { appOpenAd, error ->
             if (error != null || appOpenAd == null) {
                 adStateManager.onAdFailedToLoad(AdError(0, error?.localizedDescription ?: "Unknown error"))
@@ -65,9 +67,15 @@ class PangleAppOpenAd(
                         adScreenContentCallback?.onAdClicked()
                     }
                     override fun adDidDismiss(ad: PAGAdProtocolProtocol) {
-                        clean()
+                        shown = null
                         adStateManager.onAdDismissed()
                         adScreenContentCallback?.onAdDismissed()
+                    }
+                    override fun adDidShowFail(ad: PAGAdProtocolProtocol, error: NSError) {
+                        shown = null
+                        val adError = AdError(error.code.toInt(), error.localizedDescription)
+                        adStateManager.onAdFailedToShow(adError)
+                        adScreenContentCallback?.onAdFailedToShow(adError)
                     }
                 }
                 adDelegate = delegate
@@ -84,15 +92,16 @@ class PangleAppOpenAd(
     }
 
     override fun showAd(owner: UIViewController) {
-        if (isAdAvailable) {
-            mAppOpenAd?.presentFromRootViewController(owner)
-        }
+        val ad = mAppOpenAd?.takeIf { isAdAvailable } ?: return
+        // An ad can be shown once, so a double tap finds nothing to show.
+        shown = ad to adDelegate
+        clean()
+        ad.presentFromRootViewController(owner)
     }
 
     override fun tryShowAd(): Boolean {
-        val root = platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
-        if (root == null || !isAdAvailable) return false
-        showAd(root)
+        if (!isAdAvailable) return false
+        showAd(topViewController() ?: return false)
         return true
     }
 
@@ -106,7 +115,6 @@ class PangleAppOpenAd(
             return PangleAppOpenAd(adUnitId, null, adConfig)
         }
 
-        const val TEST_AD_UNIT_ID: String = "983581648"
         const val TAG: String = "PangleAppOpenAd"
     }
 }

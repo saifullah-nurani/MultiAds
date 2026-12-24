@@ -1,5 +1,6 @@
 package io.github.saifullah.nurani.ads.applovin
 
+import AppLovinSDK.MAAdRevenueDelegateProtocol
 import AppLovinSDK.MAAdView
 import AppLovinSDK.MAAdFormat
 import AppLovinSDK.MAAd
@@ -32,6 +33,10 @@ class AppLovinBannerUIView : UIView(frame = CGRectZero.readValue()) {
     }
 
     var logger: AdLogger? = null
+        set(value) {
+            field = value
+            adStateManager?.logger = value
+        }
     var reloadPolicies: Set<AdReloadPolicy> = emptySet()
     var retryRule: AdFailedRetryRule = AdFailedRetryRule.exponentialDefault()
     var keepAdSlot = true
@@ -78,7 +83,7 @@ class AppLovinBannerUIView : UIView(frame = CGRectZero.readValue()) {
                 reloadPolicies,
                 retryRule,
                 AdRefreshStrategy.disable(),
-                null,
+                logger,
                 Scheduler(),
                 requestTag ?: bannerTag
             ) {
@@ -88,29 +93,24 @@ class AppLovinBannerUIView : UIView(frame = CGRectZero.readValue()) {
         adStateManager!!.loadAd()
     }
 
-    private val testAdUnitId = "YOUR_MAX_TEST_AD_UNIT_ID"
 
     private fun loadAdInternally() {
-        if (!isTestModeEnabled) {
-            checkNotNull(adUnitId) { "adUnitId must be set." }
-            require(adUnitId!!.isNotEmpty()) { "adUnitId must not be empty." }
-        }
+        checkNotNull(adUnitId) { "adUnitId must be set." }
+        require(adUnitId!!.isNotEmpty()) { "adUnitId must not be empty." }
+        if (isTestModeEnabled) noteAppLovinTestMode()
         destroyBanner(resetStateManager = false)
         if (bannerView == null) {
             val format = bannerAd?.getSize() ?: MAAdFormat.banner
-            val finalAdUnitId = if (isTestModeEnabled) testAdUnitId else adUnitId!!
-            bannerView = MAAdView(finalAdUnitId, format)
+            bannerView = MAAdView(adUnitId!!, format)
             bannerView!!.translatesAutoresizingMaskIntoConstraints = false
-            val delegate = object : NSObject(), MAAdViewAdDelegateProtocol {
+            val delegate = object : NSObject(), MAAdViewAdDelegateProtocol, MAAdRevenueDelegateProtocol {
                 override fun didLoadAd(ad: MAAd) {
-                    log("Banner loaded")
                     adStateManager?.onAdLoaded()
                     adListener?.onAdLoaded()
                     fadeIn()
                 }
 
                 override fun didFailToLoadAdForAdUnitIdentifier(adUnitIdentifier: String, withError: MAError) {
-                    log("Load failed ${withError.toString()}")
                     val error = AdError(0, withError.toString())
                     adStateManager?.onAdFailedToLoad(error)
                     if (adStateManager?.isRetryingAdFailedLoad != true) {
@@ -119,16 +119,23 @@ class AppLovinBannerUIView : UIView(frame = CGRectZero.readValue()) {
                     if (!keepAdSlot) hidden = true
                 }
 
-                override fun didDisplayAd(ad: MAAd) {
+                // MAX keeps this one for full-screen ads.
+                override fun didDisplayAd(ad: MAAd) {}
+
+                // MAX has no impression callback for banners; it reports revenue once per impression.
+                override fun didPayRevenueForAd(ad: MAAd) {
                     adStateManager?.onAdDisplayed()
+                    adListener?.onAdDisplayed()
                 }
 
                 override fun didHideAd(ad: MAAd) {
                     adStateManager?.onAdDismissed()
+                    adListener?.onAdDismissed()
                 }
 
                 override fun didClickAd(ad: MAAd) {
                     adStateManager?.onAdClicked()
+                    adListener?.onAdClicked()
                 }
 
                 override fun didFailToDisplayAd(ad: MAAd, withError: MAError) {
@@ -140,10 +147,11 @@ class AppLovinBannerUIView : UIView(frame = CGRectZero.readValue()) {
             }
             adDelegate = delegate
             bannerView!!.delegate = delegate
+            bannerView!!.revenueDelegate = delegate
             
             addSubview(bannerView!!)
             val constraints = mutableListOf(
-                bannerView!!.bottomAnchor.constraintEqualToAnchor(safeAreaLayoutGuide.bottomAnchor),
+                bannerView!!.bottomAnchor.constraintEqualToAnchor(bottomAnchor),
                 bannerView!!.centerXAnchor.constraintEqualToAnchor(centerXAnchor)
             )
             if (currentAdSize.width > 0) {
@@ -196,9 +204,5 @@ class AppLovinBannerUIView : UIView(frame = CGRectZero.readValue()) {
             adStateManager?.onDestroy()
             adStateManager = null
         }
-    }
-
-    private fun log(msg: String) {
-        logger?.d("$bannerTag : $msg")
     }
 }

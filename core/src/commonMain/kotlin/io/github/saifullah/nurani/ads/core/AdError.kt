@@ -1,8 +1,10 @@
 package io.github.saifullah.nurani.ads.core
 
+import androidx.compose.runtime.Immutable
 import kotlin.reflect.KClass
 import kotlin.reflect.cast
 
+@Immutable
 class AdError(
     /** Machine-readable error code (SDK-defined).  */
     val code: Int,
@@ -14,10 +16,6 @@ class AdError(
     val cause: Throwable? = null
 ) {
     /**
-     * Creates AdFailure.
-     */
-
-    /**
      * Returns true if this failure wraps a specific error type.
      */
     fun <T : Any> isFrom(type: KClass<T>): Boolean {
@@ -28,7 +26,7 @@ class AdError(
      * Safely returns the original error if it matches requested type.
      */
     fun <T : Any> getOriginalAs(type: KClass<T>): T? {
-        return if (type.isInstance(originalError))  type.cast(originalError) else  null
+        return if (type.isInstance(originalError)) type.cast(originalError) else null
     }
 
     override fun toString(): String {

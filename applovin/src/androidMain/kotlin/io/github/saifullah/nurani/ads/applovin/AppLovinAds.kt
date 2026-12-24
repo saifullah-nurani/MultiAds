@@ -8,6 +8,7 @@ import com.applovin.sdk.AppLovinSdk
 import com.applovin.sdk.AppLovinSdkInitializationConfiguration
 import io.github.saifullah.nurani.ads.core.AdInitResult
 import io.github.saifullah.nurani.ads.core.AdConfig
+import io.github.saifullah.nurani.ads.core.AdLog
 import io.github.saifullah.nurani.ads.core.AdLogger
 import io.github.saifullah.nurani.ads.core.OnUserRewardedListener
 import io.github.saifullah.nurani.ads.core.compose.PlatformContext
@@ -16,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 actual object AppLovinAds {
     private const val TAG = "AppLovinAds"
+    private val log get() = AdLog(TAG, currentConfig?.adLogger)
 
     private var applicationContext: WeakReference<Context>? = null
     private var currentConfig: Config? = null
@@ -26,13 +28,15 @@ actual object AppLovinAds {
     class Config private constructor(
         val interstitialConfig: AdConfig,
         val rewardedConfig: AdConfig,
-        val adLogger: AdLogger?
+        val adLogger: AdLogger?,
+        val testDeviceIds: List<String>
     ) {
         class Builder {
             private var defaultConfig: AdConfig? = null
             private var adLogger: AdLogger? = null
             private var interstitialConfig: AdConfig? = null
             private var rewardedConfig: AdConfig? = null
+            private var testDeviceIds: List<String> = emptyList()
 
             fun setDefaultConfig(config: AdConfig): Builder {
                 defaultConfig = config
@@ -54,12 +58,19 @@ actual object AppLovinAds {
                 return this
             }
 
+            /** Advertising ids of your test phones. They get test ads for your own ad units. */
+            fun setTestDeviceIds(ids: List<String>): Builder {
+                testDeviceIds = ids
+                return this
+            }
+
             fun build(): Config {
                 val fallbackConfig = defaultConfig ?: AdConfig.default
                 return Config(
                     interstitialConfig = interstitialConfig ?: fallbackConfig,
                     rewardedConfig = rewardedConfig ?: fallbackConfig,
-                    adLogger = adLogger
+                    adLogger = adLogger,
+                    testDeviceIds = testDeviceIds
                 )
             }
         }
@@ -70,13 +81,15 @@ actual object AppLovinAds {
     fun init(appContext: Context, sdkKey: String, config: Config, onComplete: ((Boolean) -> Unit)? = null) {
         applicationContext = WeakReference(appContext.applicationContext)
         currentConfig = config
+        hasTestDevices = config.testDeviceIds.isNotEmpty()
 
         val initConfig = AppLovinSdkInitializationConfiguration.builder(sdkKey, appContext)
             .setMediationProvider(AppLovinMediationProvider.MAX)
+            .setTestDeviceAdvertisingIds(config.testDeviceIds)
             .build()
 
         AppLovinSdk.getInstance(appContext).initialize(initConfig) {
-            logDebug("AppLovin SDK MAX initialization complete")
+            log.d("SDK ready")
             onComplete?.invoke(true)
         }
     }
@@ -90,9 +103,10 @@ actual object AppLovinAds {
         context: PlatformContext,
         androidSdkKey: String,
         iosSdkKey: String,
+        testDeviceIds: List<String>,
         onComplete: ((AdInitResult) -> Unit)?
     ) {
-        init(context, androidSdkKey, Config.Builder().build()) { success ->
+        init(context, androidSdkKey, Config.Builder().setTestDeviceIds(testDeviceIds).build()) { success ->
             onComplete?.invoke(AdInitResult(success))
         }
     }
@@ -131,7 +145,7 @@ actual object AppLovinAds {
         if (ad != null && ad.isAdAvailable) {
             ad.showAd(activity)
         } else {
-            logError("InterstitialAd not ready to show for ad unit ID: $adUnitId")
+            log.e("no interstitial ad ready for $adUnitId")
         }
     }
 
@@ -163,15 +177,7 @@ actual object AppLovinAds {
         if (ad != null && ad.isAdAvailable) {
             ad.showAd(activity, listener)
         } else {
-            logError("RewardedAd not ready to show for ad unit ID: $adUnitId")
+            log.e("no rewarded ad ready for $adUnitId")
         }
-    }
-
-    private fun logDebug(message: String) {
-        currentConfig?.adLogger?.d("$TAG: $message")
-    }
-
-    private fun logError(message: String) {
-        currentConfig?.adLogger?.e("$TAG: $message")
     }
 }

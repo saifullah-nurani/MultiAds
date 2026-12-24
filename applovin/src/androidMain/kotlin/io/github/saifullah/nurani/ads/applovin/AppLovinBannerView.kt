@@ -143,7 +143,7 @@ class AppLovinBannerView @JvmOverloads constructor(
 
     fun loadAd() {
         if (stateManager == null) {
-            stateManager = AdStateManager(reloadPolicies, retryRule, disable(), null, Scheduler(null), requestTag ?: TAG) {
+            stateManager = AdStateManager(reloadPolicies, retryRule, disable(), logger, Scheduler(null), requestTag ?: TAG) {
                 loadAdInternally(context)
             }
         }
@@ -153,22 +153,19 @@ class AppLovinBannerView @JvmOverloads constructor(
 
     @SuppressLint("MissingPermission")
     private fun loadAdInternally(context: Context) {
-        if (!testMode) {
-            checkNotNull(adUnitId) { "adUnitId must be set." }
-            require(adUnitId!!.isNotEmpty()) { "adUnitId must not be empty." }
-        }
+        checkNotNull(adUnitId) { "adUnitId must be set." }
+        require(adUnitId!!.isNotEmpty()) { "adUnitId must not be empty." }
+        if (testMode) noteAppLovinTestMode()
         if (!keepAdSlot) {
             visibility = GONE
         }
         destroyAd(resetStateManager = false)
         currentFormat = bannerAd?.getSize() ?: MaxAdFormat.BANNER
 
-        val finalAdUnitId = if (testMode) TEST_AD_UNIT_ID else adUnitId!!
-        maxAdView = MaxAdView(finalAdUnitId, currentFormat, context)
+        maxAdView = MaxAdView(adUnitId!!, currentFormat, context)
         
         val adListenerWrapper = object : MaxAdViewAdListener {
             override fun onAdLoaded(ad: MaxAd) {
-                log("Banner loaded")
                 stateManager?.onAdLoaded()
                 adListener?.onAdLoaded()
                 fadeIn()
@@ -176,7 +173,6 @@ class AppLovinBannerView @JvmOverloads constructor(
 
             override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
                 val msg = error.message ?: "Unknown error"
-                log("Load failed: $msg")
                 val adError = AppLovinUtils.adErrorFrom(error)
                 stateManager?.onAdFailedToLoad(adError)
                 if (stateManager?.isRetryingAdFailedLoad != true) {
@@ -186,20 +182,16 @@ class AppLovinBannerView @JvmOverloads constructor(
             }
 
             override fun onAdClicked(ad: MaxAd) {
-                log("Ad clicked")
                 adListener?.onAdClicked()
                 stateManager?.onAdClicked()
             }
 
-
-            override fun onAdDisplayed(p0: MaxAd) {
-                log("Ad Showed")
-                adListener?.onAdDisplayed()
-                stateManager?.onAdDisplayed()
-            }
+            // MAX keeps this one for full-screen ads.
+            override fun onAdDisplayed(p0: MaxAd) {}
 
             override fun onAdHidden(p0: MaxAd) {
                 stateManager?.onAdDismissed()
+                adListener?.onAdDismissed()
             }
 
             override fun onAdDisplayFailed(
@@ -216,6 +208,11 @@ class AppLovinBannerView @JvmOverloads constructor(
         }
 
         maxAdView!!.setListener(adListenerWrapper)
+        // MAX has no impression callback for banners; it reports revenue once per impression.
+        maxAdView!!.setRevenueListener {
+            adListener?.onAdDisplayed()
+            stateManager?.onAdDisplayed()
+        }
         
         // Add layout params matching AppLovin requirements
         val width = LayoutParams.MATCH_PARENT
@@ -225,8 +222,6 @@ class AppLovinBannerView @JvmOverloads constructor(
 
         addView(maxAdView)
         maxAdView!!.loadAd()
-
-        log("Loading banner...")
     }
 
     private fun fadeIn() {
@@ -252,12 +247,9 @@ class AppLovinBannerView @JvmOverloads constructor(
         }
     }
 
-    private fun log(msg: String?) {
-        logger?.d("$TAG : $msg")
-    }
-
     fun setAdLogger(logger: AdLogger?) {
         this.logger = logger
+        stateManager?.logger = logger
     }
 
     fun setAdUnitId(id: String) {
@@ -313,7 +305,6 @@ class AppLovinBannerView @JvmOverloads constructor(
     }
 
     companion object {
-        const val TEST_AD_UNIT_ID: String = "YOUR_MAX_TEST_AD_UNIT_ID"
         const val TAG: String = "AppLovinBannerView"
     }
 }

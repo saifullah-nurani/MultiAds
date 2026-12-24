@@ -38,6 +38,10 @@ class PangleBannerUIView : UIView(frame = CGRectZero.readValue()) {
     }
 
     var logger: AdLogger? = null
+        set(value) {
+            field = value
+            adStateManager?.logger = value
+        }
     var reloadPolicies: Set<AdReloadPolicy> = emptySet()
     var retryRule: AdFailedRetryRule = AdFailedRetryRule.exponentialDefault()
     var keepAdSlot = true
@@ -73,7 +77,7 @@ class PangleBannerUIView : UIView(frame = CGRectZero.readValue()) {
                 reloadPolicies,
                 retryRule,
                 AdRefreshStrategy.disable(),
-                null,
+                logger,
                 Scheduler(),
                 requestTag ?: bannerTag
             ) {
@@ -83,8 +87,6 @@ class PangleBannerUIView : UIView(frame = CGRectZero.readValue()) {
         adStateManager!!.loadAd()
     }
 
-    private val testAdUnitId = "983586240"
-    private val testAdUnitId300x250 = "980088196"
 
     private fun loadAdInternally() {
         if (!PangleAds.isInitialized()) {
@@ -98,10 +100,6 @@ class PangleBannerUIView : UIView(frame = CGRectZero.readValue()) {
             }
             return
         }
-        if (!isTestModeEnabled) {
-            checkNotNull(adUnitId) { "adUnitId must be set." }
-            require(adUnitId!!.isNotEmpty()) { "adUnitId must not be empty." }
-        }
         destroyBanner(resetStateManager = false)
         
         val isMediumRectangle = currentAdSize.height >= 250
@@ -111,17 +109,13 @@ class PangleBannerUIView : UIView(frame = CGRectZero.readValue()) {
             kPAGBannerSize320x50.readValue()
         }
         
-        val finalAdUnitId = if (isTestModeEnabled) {
-            if (isMediumRectangle) testAdUnitId300x250 else testAdUnitId
-        } else {
-            adUnitId ?: ""
-        }
+        val demo = if (isMediumRectangle) PangleTestIds.BANNER_300X250 else PangleTestIds.BANNER
+        val finalAdUnitId = pangleAdUnit(adUnitId, demo, isTestModeEnabled)
         
         val request = PAGBannerRequest.requestWithBannerSize(bannerSize)
         PAGBannerAd.loadAdWithSlotID(finalAdUnitId, request) { ad, error ->
             dispatch_async(dispatch_get_main_queue()) {
                 if (error != null || ad == null) {
-                    log("Load failed ${error?.localizedDescription}")
                     val adError = AdError(0, error?.localizedDescription ?: "Unknown error")
                     adStateManager?.onAdFailedToLoad(adError)
                     if (adStateManager?.isRetryingAdFailedLoad != true) {
@@ -129,20 +123,22 @@ class PangleBannerUIView : UIView(frame = CGRectZero.readValue()) {
                     }
                     if (!keepAdSlot) hidden = true
                 } else {
-                    log("Banner loaded")
                     bannerAd = ad
                     bannerAd?.rootViewController = findViewController() ?: UIApplication.sharedApplication.keyWindow?.rootViewController
                     val delegate = object : NSObject(), PAGBannerAdDelegateProtocol {
                         override fun adDidShow(ad: PAGAdProtocolProtocol) {
                             adStateManager?.onAdDisplayed()
+                            adListener?.onAdDisplayed()
                         }
     
                         override fun adDidClick(ad: PAGAdProtocolProtocol) {
                             adStateManager?.onAdClicked()
+                            adListener?.onAdClicked()
                         }
     
                         override fun adDidDismiss(ad: PAGAdProtocolProtocol) {
                             adStateManager?.onAdDismissed()
+                            adListener?.onAdDismissed()
                         }
                     }
                     adDelegate = delegate
@@ -153,7 +149,7 @@ class PangleBannerUIView : UIView(frame = CGRectZero.readValue()) {
                             view.translatesAutoresizingMaskIntoConstraints = false
                             addSubview(view)
                             val constraints = mutableListOf(
-                                view.bottomAnchor.constraintEqualToAnchor(safeAreaLayoutGuide.bottomAnchor),
+                                view.bottomAnchor.constraintEqualToAnchor(bottomAnchor),
                                 view.centerXAnchor.constraintEqualToAnchor(centerXAnchor)
                             )
                             if (currentAdSize.width > 0) {
@@ -210,10 +206,6 @@ class PangleBannerUIView : UIView(frame = CGRectZero.readValue()) {
             adStateManager?.onDestroy()
             adStateManager = null
         }
-    }
-
-    private fun log(msg: String) {
-        logger?.d("$bannerTag : $msg")
     }
 
     private fun findViewController(): UIViewController? {

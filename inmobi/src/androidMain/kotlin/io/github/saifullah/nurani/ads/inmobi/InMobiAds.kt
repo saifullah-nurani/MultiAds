@@ -8,6 +8,7 @@ import com.inmobi.sdk.SdkInitializationListener
 import io.github.saifullah.nurani.ads.core.AdError
 import io.github.saifullah.nurani.ads.core.AdInitResult
 import io.github.saifullah.nurani.ads.core.AdConfig
+import io.github.saifullah.nurani.ads.core.AdLog
 import io.github.saifullah.nurani.ads.core.AdLogger
 import io.github.saifullah.nurani.ads.core.OnUserRewardedListener
 import java.lang.ref.WeakReference
@@ -16,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 actual object InMobiAds {
 
     private const val TAG = "InMobiAds"
+    private val log get() = AdLog(TAG, currentConfig?.adLogger)
 
     private var applicationContext: WeakReference<Context>? = null
     private var currentConfig: Config? = null
@@ -96,10 +98,10 @@ actual object InMobiAds {
         InMobiSdk.init(appContext, accountId, null, object : SdkInitializationListener {
             override fun onInitializationComplete(error: Error?) {
                 if (error != null) {
-                    logError("InMobi SDK Init failed: " + error.message)
+                    log.e("SDK failed to start: ${error.message}")
                     isInitialized = false
                 } else {
-                    logDebug("InMobi SDK Initialization Complete")
+                    log.d("SDK ready")
                     isInitialized = true
                 }
                 onComplete?.invoke(error)
@@ -185,7 +187,7 @@ actual object InMobiAds {
         if (ad != null && ad.isAdAvailable) {
             ad.showAd(activity)
         } else {
-            logError("InterstitialAd not ready to show for placement ID: $placementId")
+            log.e("no interstitial ad ready for $placementId")
         }
     }
 
@@ -222,19 +224,7 @@ actual object InMobiAds {
         if (ad != null && ad.isAdAvailable) {
             ad.showAd(activity, listener)
         } else {
-            logError("RewardedAd not ready to show for placement ID: $placementId")
+            log.e("no rewarded ad ready for $placementId")
         }
-    }
-
-    // --------------------------------------------------------
-    // Logging Helpers
-    // --------------------------------------------------------
-
-    private fun logDebug(message: String) {
-        currentConfig?.adLogger?.d("$TAG: $message")
-    }
-
-    private fun logError(message: String) {
-        currentConfig?.adLogger?.e("$TAG: $message")
     }
 }

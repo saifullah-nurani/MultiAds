@@ -125,6 +125,7 @@ kotlin {
 
         androidMain {
             dependencies {
+                implementation(libs.compose.foundation.layout)
                 api(libs.applovin.sdk)
             }
         }

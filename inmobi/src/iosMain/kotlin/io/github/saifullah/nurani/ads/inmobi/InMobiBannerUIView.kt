@@ -35,6 +35,10 @@ class InMobiBannerUIView : UIView(frame = CGRectZero.readValue()) {
     }
 
     var logger: AdLogger? = null
+        set(value) {
+            field = value
+            adStateManager?.logger = value
+        }
     var reloadPolicies: Set<AdReloadPolicy> = emptySet()
     var retryRule: AdFailedRetryRule = AdFailedRetryRule.exponentialDefault()
     var keepAdSlot = true
@@ -76,7 +80,7 @@ class InMobiBannerUIView : UIView(frame = CGRectZero.readValue()) {
                 reloadPolicies,
                 retryRule,
                 AdRefreshStrategy.disable(),
-                null,
+                logger,
                 Scheduler(),
                 requestTag ?: bannerTag
             ) {
@@ -86,7 +90,6 @@ class InMobiBannerUIView : UIView(frame = CGRectZero.readValue()) {
         adStateManager!!.loadAd()
     }
 
-    private val testAdUnitId = 10000718551L
 
     private fun loadAdInternally() {
         if (!InMobiAds.isInitialized()) {
@@ -100,10 +103,9 @@ class InMobiBannerUIView : UIView(frame = CGRectZero.readValue()) {
             }
             return
         }
-        if (!isTestModeEnabled) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId != 0L) { "placementId must not be 0." }
-        }
+        checkNotNull(placementId) { "placementId must be set." }
+        require(placementId != 0L) { "placementId must not be 0." }
+        if (isTestModeEnabled) noteInMobiTestMode()
         destroyBanner(resetStateManager = false)
         val (bannerWidth, bannerHeight) = when {
             currentAdSize.height >= 250 -> 300.0 to 250.0
@@ -116,19 +118,16 @@ class InMobiBannerUIView : UIView(frame = CGRectZero.readValue()) {
         val bannerFrame = CGRectMake(0.0, 0.0, bannerWidth, bannerHeight)
 
         if (bannerView == null) {
-            val finalPlacementId = if (isTestModeEnabled) (placementId?.takeIf { it != 0L } ?: testAdUnitId) else placementId ?: 0L
-            bannerView = IMBanner(frame = bannerFrame, placementId = finalPlacementId)
+            bannerView = IMBanner(frame = bannerFrame, placementId = placementId ?: 0L)
             bannerView!!.translatesAutoresizingMaskIntoConstraints = false
             val delegate = object : NSObject(), IMBannerDelegateProtocol {
                 override fun bannerDidFinishLoading(banner: IMBanner) {
-                    log("Banner loaded")
                     adStateManager?.onAdLoaded()
                     adListener?.onAdLoaded()
                     fadeIn()
                 }
 
                 override fun banner(banner: IMBanner, didFailToLoadWithError: IMRequestStatus) {
-                    log("Load failed ${didFailToLoadWithError.toString()}")
                     val error = AdError(0, didFailToLoadWithError.toString())
                     adStateManager?.onAdFailedToLoad(error)
                     if (adStateManager?.isRetryingAdFailedLoad != true) {
@@ -137,16 +136,19 @@ class InMobiBannerUIView : UIView(frame = CGRectZero.readValue()) {
                     if (!keepAdSlot) hidden = true
                 }
 
-                override fun bannerDidPresentScreen(banner: IMBanner) {
+                override fun bannerAdImpressed(banner: IMBanner) {
                     adStateManager?.onAdDisplayed()
+                    adListener?.onAdDisplayed()
                 }
 
                 override fun bannerDidDismissScreen(banner: IMBanner) {
                     adStateManager?.onAdDismissed()
+                    adListener?.onAdDismissed()
                 }
 
                 override fun banner(banner: IMBanner, didInteractWithParams: Map<Any?, *>?) {
                     adStateManager?.onAdClicked()
+                    adListener?.onAdClicked()
                 }
             }
             adDelegate = delegate
@@ -201,9 +203,5 @@ class InMobiBannerUIView : UIView(frame = CGRectZero.readValue()) {
             adStateManager?.onDestroy()
             adStateManager = null
         }
-    }
-
-    private fun log(msg: String) {
-        logger?.d("$bannerTag : $msg")
     }
 }

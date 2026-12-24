@@ -5,6 +5,7 @@ import VungleAdsSDK.VungleRewardedDelegateProtocol
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.Scheduler
 import io.github.saifullah.nurani.ads.core.AdError
+import io.github.saifullah.nurani.ads.core.topViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSError
 import platform.UIKit.UIViewController
@@ -21,7 +22,7 @@ class VungleRewardedAd(
     private var mRewardedAd: VungleRewarded? = null
     private var adDelegate: NSObject? = null
 
-    override val isAdAvailable: Boolean get() = mRewardedAd?.canPlayAd() ?: false
+    override val isAdAvailable: Boolean get() = !adStateManager.isInUse && mRewardedAd?.canPlayAd() == true
 
     override fun loadAd() {
         if (isAdAvailable) return
@@ -38,12 +39,10 @@ class VungleRewardedAd(
             adLoadListener?.onAdFailedToLoad(adError)
             return
         }
-        if (adConfig?.isTestModeEnabled != true) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId.isNotEmpty()) { "placementId must not be empty." }
-        }
-        val finalPlacementId = if (adConfig?.isTestModeEnabled == true) TEST_AD_UNIT_ID else placementId
-        mRewardedAd = VungleRewarded(placementId = finalPlacementId)
+        checkNotNull(placementId) { "placementId must be set." }
+        require(placementId.isNotEmpty()) { "placementId must not be empty." }
+        if (adConfig?.isTestModeEnabled == true) noteVungleTestMode()
+        mRewardedAd = VungleRewarded(placementId = placementId)
         val delegate = object : NSObject(), VungleRewardedDelegateProtocol {
             override fun rewardedAdDidLoad(rewarded: VungleRewarded) {
                 adStateManager.onAdLoaded()
@@ -85,7 +84,6 @@ class VungleRewardedAd(
             }
             
             override fun rewardedAdDidRewardUser(rewarded: VungleRewarded) {
-                println("VungleRewardedAd [iOS]: rewardedAdDidRewardUser delegate method called. userRewardedCallback is $userRewardedCallback")
                 userRewardedCallback?.invoke()
             }
             
@@ -108,7 +106,7 @@ class VungleRewardedAd(
     }
 
     override fun showAd(onUserRewarded: () -> Unit) {
-        val root = platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
+        val root = topViewController()
         if (root != null && isAdAvailable) {
             showAd(root, onUserRewarded)
         }
@@ -117,12 +115,13 @@ class VungleRewardedAd(
     override fun showAd(owner: UIViewController, onUserRewarded: () -> Unit) {
         if (isAdAvailable) {
             userRewardedCallback = onUserRewarded
+            adStateManager.onAdShowing()
             mRewardedAd?.presentWith(owner)
         }
     }
 
     override fun tryShowAd(): Boolean {
-        val root = platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
+        val root = topViewController()
         if (root != null && isAdAvailable) {
             showAd(root, {})
             return true
@@ -140,7 +139,6 @@ class VungleRewardedAd(
             return VungleRewardedAd(placementId, null, adConfig)
         }
 
-        const val TEST_AD_UNIT_ID: String = "R1-5035381"
         const val TAG: String = "VungleRewardedAd"
     }
 }

@@ -1,5 +1,7 @@
 package io.github.saifullah.nurani.ads.core
 
+import androidx.compose.runtime.Immutable
+
 
 /**
  * DSL marker used to restrict nested banner size DSL scopes.
@@ -92,8 +94,11 @@ class RandomAdSizeBuilder<T> internal constructor() {
  * 1. [Fixed] → Always return the same banner size
  * 2. [Random] → Randomly choose from a list of banner sizes
  *
+ * Two of the same kind with the same sizes are equal, so it is fine to create one inline in a composable.
+ *
  * @param T banner size type (e.g. AdSize)
  */
+@Immutable
 sealed class BannerAd<out T> {
 
     companion object {
@@ -170,6 +175,10 @@ sealed class BannerAd<out T> {
         override fun <R> mapToBannerAd(transform: (T) -> R): BannerAd<R> {
             return Fixed(transform(size))
         }
+
+        override fun equals(other: Any?): Boolean = other is Fixed<*> && other.size == size
+
+        override fun hashCode(): Int = size.hashCode()
     }
 
     /**
@@ -196,5 +205,10 @@ sealed class BannerAd<out T> {
         override fun <R> mapToBannerAd(transform: (T) -> R): Random<R> {
             return Random(sizes.map(transform).toSet())
         }
+
+        override fun equals(other: Any?): Boolean =
+            other is Random<*> && other.sizes.toSet() == sizes.toSet()
+
+        override fun hashCode(): Int = sizes.toSet().hashCode()
     }
 }

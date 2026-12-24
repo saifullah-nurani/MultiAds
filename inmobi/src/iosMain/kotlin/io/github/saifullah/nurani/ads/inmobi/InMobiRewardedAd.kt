@@ -6,6 +6,7 @@ import InMobiSDK.IMRequestStatus
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AdError
 import io.github.saifullah.nurani.ads.core.Scheduler
+import io.github.saifullah.nurani.ads.core.topViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.UIKit.UIViewController
 import platform.darwin.NSObject
@@ -21,7 +22,9 @@ class InMobiRewardedAd(
     private var mRewardedAd: IMInterstitial? = null
     private var adDelegate: NSObject? = null
 
-    override val isAdAvailable: Boolean get() = mRewardedAd?.isReady() ?: false
+    override val isAdAvailable: Boolean
+        get() = !adStateManager.isInUse && mRewardedAd?.isReady() == true &&
+            !adStateManager.isAdOlderThan(AD_LIFETIME_MILLIS)
 
     override fun loadAd() {
         if (isAdAvailable) return
@@ -76,17 +79,14 @@ class InMobiRewardedAd(
             }
 
             override fun interstitial(interstitial: IMInterstitial, rewardActionCompletedWithRewards: Map<Any?, *>) {
-                println("InMobiRewardedAd [iOS]: rewardActionCompletedWithRewards delegate method called. userRewardedCallback is $userRewardedCallback")
                 userRewardedCallback?.invoke()
             }
         }
         adDelegate = delegate
-        if (adConfig?.isTestModeEnabled != true) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId != 0L) { "placementId must not be empty." }
-        }
-        val finalPlacementId = if (adConfig?.isTestModeEnabled == true) TEST_AD_UNIT_ID else placementId
-        mRewardedAd = IMInterstitial(placementId = finalPlacementId, delegate = delegate)
+        checkNotNull(placementId) { "placementId must be set." }
+        require(placementId != 0L) { "placementId must not be empty." }
+        if (adConfig?.isTestModeEnabled == true) noteInMobiTestMode()
+        mRewardedAd = IMInterstitial(placementId = placementId, delegate = delegate)
         mRewardedAd?.load()
     }
 
@@ -100,7 +100,7 @@ class InMobiRewardedAd(
     }
 
     override fun showAd(onUserRewarded: () -> Unit) {
-        val root = platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
+        val root = topViewController()
         if (root != null && isAdAvailable) {
             showAd(root, onUserRewarded)
         }
@@ -109,12 +109,13 @@ class InMobiRewardedAd(
     override fun showAd(owner: UIViewController, onUserRewarded: () -> Unit) {
         if (isAdAvailable) {
             userRewardedCallback = onUserRewarded
+            adStateManager.onAdShowing()
             mRewardedAd?.showFrom(owner)
         }
     }
 
     override fun tryShowAd(): Boolean {
-        val root = platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
+        val root = topViewController()
         if (root != null && isAdAvailable) {
             showAd(root, {})
             return true
@@ -132,7 +133,6 @@ class InMobiRewardedAd(
             return InMobiRewardedAd(placementId, null, adConfig)
         }
 
-        const val TEST_AD_UNIT_ID: Long = 10000718552L
         const val TAG: String = "InMobiRewardedAd"
     }
 }

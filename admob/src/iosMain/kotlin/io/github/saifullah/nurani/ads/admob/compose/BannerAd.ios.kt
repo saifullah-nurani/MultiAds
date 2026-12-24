@@ -1,14 +1,11 @@
 package io.github.saifullah.nurani.ads.admob.compose
 
 import GoogleMobileAds.GADMobileAds
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.interop.UIKitView
 import io.github.saifullah.nurani.ads.admob.AdmobBannerUIView
 import io.github.saifullah.nurani.ads.core.AdFailedRetryRule
@@ -16,6 +13,7 @@ import io.github.saifullah.nurani.ads.core.AdLogger
 import io.github.saifullah.nurani.ads.core.AdSize
 import io.github.saifullah.nurani.ads.core.BannerAd
 import io.github.saifullah.nurani.ads.core.BannerAdListener
+import io.github.saifullah.nurani.ads.core.bannerSlot
 import io.github.saifullah.nurani.ads.core.rememberBannerHeightController
 import io.github.saifullah.nurani.ads.core.rememberBannerLifecycleBinding
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -48,9 +46,7 @@ actual fun AdmobBannerAd(
         onStop = { it.pause() }
     )
     UIKitView(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(heightController.animatedHeight()),
+        modifier = heightController.bannerSlot(),
         factory = {
             GADMobileAds.sharedInstance().startWithCompletionHandler(null)
             AdmobBannerUIView().apply {
@@ -71,11 +67,15 @@ actual fun AdmobBannerAd(
                 onAdLoaded = {
                     adListener?.onAdLoaded()
                     view.adSize.useContents {
-                        heightController.onAdLoaded(this.size.height.toInt())
+                        heightController.onAdLoaded(size.width.toInt(), size.height.toInt())
                     }
                 },
                 onAdClicked = { adListener?.onAdClicked() },
-                onAdFailedToLoad = { adListener?.onAdFailedToLoad(it) },
+                onAdFailedToLoad = {
+                    // Without keepAdSlot the view has just hidden itself.
+                    if (!expandWhenReady) heightController.onAdHidden()
+                    adListener?.onAdFailedToLoad(it)
+                },
                 onAdFailedToShow = { adListener?.onAdFailedToLoad(it) },
                 onAdDisplayed = {
                     adListener?.onAdDisplayed()

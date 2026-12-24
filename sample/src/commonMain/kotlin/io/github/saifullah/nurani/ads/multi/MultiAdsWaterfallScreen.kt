@@ -41,6 +41,7 @@ import io.github.saifullah.nurani.ads.multi.models.WaterfallConfig
 import io.github.saifullah.nurani.ads.multi.models.multiBannerAdConfig
 import io.github.saifullah.nurani.ads.multi.models.waterfallConfig
 import androidx.lifecycle.compose.LifecycleStartEffect
+import io.github.saifullah.nurani.ads.pangle.PangleTestIds
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,12 +53,12 @@ fun MultiAdsWaterfallScreen(onBack: () -> Unit) {
     val admobBannerId = if (isIos) "ca-app-pub-3940256099942544/2934735716" else "ca-app-pub-3940256099942544/6300978111"
     val admobInterstitialId = if (isIos) "ca-app-pub-3940256099942544/4411468910" else "ca-app-pub-3940256099942544/1033173712"
     val admobRewardedId = if (isIos) "ca-app-pub-3940256099942544/1712485313" else "ca-app-pub-3940256099942544/5224354917"
-    val admobAppOpenId = if (isIos) "ca-app-pub-3940256099942544/5575461041" else "ca-app-pub-3940256099942544/9257395921"
+    val admobAppOpenId = if (isIos) "ca-app-pub-3940256099942544/5575463023" else "ca-app-pub-3940256099942544/9257395921"
 
-    val pangleBannerId = "983586240"
-    val pangleInterstitialId = "983581648"
-    val pangleRewardedId = "983586223"
-    val pangleAppOpenId = "983581648"
+    val pangleBannerId = PangleTestIds.BANNER
+    val pangleInterstitialId = PangleTestIds.INTERSTITIAL
+    val pangleRewardedId = PangleTestIds.REWARDED
+    val pangleAppOpenId = PangleTestIds.APP_OPEN
 
     val inmobiBannerId = if (isIos) 10000718551L else 10000718284L
     val inmobiInterstitialId = if (isIos) 10000718549L else 10000718282L
@@ -651,7 +652,7 @@ fun MultiAdsWaterfallScreen(onBack: () -> Unit) {
                     HorizontalDivider()
 
                     Text(
-                        text = "App Open Lifecycle Trigger (Android)",
+                        text = "App Open Auto Show",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -662,25 +663,26 @@ fun MultiAdsWaterfallScreen(onBack: () -> Unit) {
                     ) {
                         Button(
                             onClick = {
-                                PlatformAdLifecycleHelper.registerTestTrigger(activity, appOpenAd) { msg ->
-                                    logEvent("Trigger", msg)
+                                logEvent("Auto show", "On")
+                                PlatformAdLifecycleHelper.startAutoShow(activity, waterfallAppOpen) { msg ->
+                                    logEvent("Auto show", msg)
                                 }
                             },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("Register ON_START Trigger", fontSize = 11.sp)
+                            Text("Turn on", fontSize = 11.sp)
                         }
 
                         OutlinedButton(
                             onClick = {
-                                PlatformAdLifecycleHelper.clearTriggers()
-                                logEvent("Trigger", "All triggers cleared.")
+                                PlatformAdLifecycleHelper.stopAutoShow()
+                                logEvent("Auto show", "Off")
                             },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("Clear Triggers", fontSize = 11.sp)
+                            Text("Turn off", fontSize = 11.sp)
                         }
                     }
                 }

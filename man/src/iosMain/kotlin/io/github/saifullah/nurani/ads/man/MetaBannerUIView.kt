@@ -2,7 +2,9 @@ package io.github.saifullah.nurani.ads.man
 
 import FBAudienceNetwork.FBAdView
 import FBAudienceNetwork.FBAdViewDelegateProtocol
+import FBAudienceNetwork.kFBAdSizeHeight250Rectangle
 import FBAudienceNetwork.kFBAdSizeHeight50Banner
+import FBAudienceNetwork.kFBAdSizeHeight90Banner
 import io.github.saifullah.nurani.ads.core.AdFailedRetryRule
 import io.github.saifullah.nurani.ads.core.AdLogger
 import io.github.saifullah.nurani.ads.core.AdRefreshStrategy
@@ -34,6 +36,10 @@ class MetaBannerUIView : UIView(frame = CGRectZero.readValue()) {
     }
 
     var logger: AdLogger? = null
+        set(value) {
+            field = value
+            adStateManager?.logger = value
+        }
     var reloadPolicies: Set<AdReloadPolicy> = emptySet()
     var retryRule: AdFailedRetryRule = AdFailedRetryRule.exponentialDefault()
     var keepAdSlot = true
@@ -69,7 +75,7 @@ class MetaBannerUIView : UIView(frame = CGRectZero.readValue()) {
                 reloadPolicies,
                 retryRule,
                 AdRefreshStrategy.disable(),
-                null,
+                logger,
                 Scheduler(),
                 requestTag ?: bannerTag
             ) {
@@ -79,32 +85,29 @@ class MetaBannerUIView : UIView(frame = CGRectZero.readValue()) {
         adStateManager!!.loadAd()
     }
 
-    private val testAdUnitId = "IMG_16_9_APP_INSTALL#YOUR_PLACEMENT_ID"
 
     private fun loadAdInternally() {
-        if (!isTestModeEnabled) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId!!.isNotEmpty()) { "placementId must not be empty." }
-        }
         destroyBanner(resetStateManager = false)
         if (bannerView == null) {
-            val finalPlacementId = if (isTestModeEnabled) testAdUnitId else placementId ?: ""
+            val finalPlacementId = metaPlacement(placementId, META_TEST_IMAGE, isTestModeEnabled)
             bannerView = FBAdView(
                 placementID = finalPlacementId,
-                adSize = kFBAdSizeHeight50Banner.readValue(),
+                adSize = when {
+                    currentAdSize.height >= 250 -> kFBAdSizeHeight250Rectangle
+                    currentAdSize.height >= 90 -> kFBAdSizeHeight90Banner
+                    else -> kFBAdSizeHeight50Banner
+                }.readValue(),
                 rootViewController = findViewController() ?: UIApplication.sharedApplication.keyWindow?.rootViewController
             )
             bannerView!!.translatesAutoresizingMaskIntoConstraints = false
             val delegate = object : NSObject(), FBAdViewDelegateProtocol {
                 override fun adViewDidLoad(adView: FBAdView) {
-                    log("Banner loaded")
                     adStateManager?.onAdLoaded()
                     adListener?.onAdLoaded()
                     fadeIn()
                 }
 
                 override fun adView(adView: FBAdView, didFailWithError: NSError) {
-                    log("Load failed ${didFailWithError.localizedDescription}")
                     val error = AdError(0, didFailWithError.toString())
                     adStateManager?.onAdFailedToLoad(error)
                     if (adStateManager?.isRetryingAdFailedLoad != true) {
@@ -115,10 +118,12 @@ class MetaBannerUIView : UIView(frame = CGRectZero.readValue()) {
 
                 override fun adViewDidClick(adView: FBAdView) {
                     adStateManager?.onAdClicked()
+                    adListener?.onAdClicked()
                 }
 
                 override fun adViewWillLogImpression(adView: FBAdView) {
                     adStateManager?.onAdDisplayed()
+                    adListener?.onAdDisplayed()
                 }
             }
             adDelegate = delegate
@@ -126,7 +131,7 @@ class MetaBannerUIView : UIView(frame = CGRectZero.readValue()) {
             
             addSubview(bannerView!!)
             val constraints = mutableListOf(
-                bannerView!!.bottomAnchor.constraintEqualToAnchor(safeAreaLayoutGuide.bottomAnchor),
+                bannerView!!.bottomAnchor.constraintEqualToAnchor(bottomAnchor),
                 bannerView!!.centerXAnchor.constraintEqualToAnchor(centerXAnchor)
             )
             if (currentAdSize.width > 0) {
@@ -179,10 +184,6 @@ class MetaBannerUIView : UIView(frame = CGRectZero.readValue()) {
             adStateManager?.onDestroy()
             adStateManager = null
         }
-    }
-
-    private fun log(msg: String) {
-        logger?.d("$bannerTag : $msg")
     }
 
     private fun findViewController(): UIViewController? {

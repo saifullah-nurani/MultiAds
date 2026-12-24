@@ -29,7 +29,8 @@ class MultiNativeAppOpenHandle internal constructor(
 
 object MultiNativeAppOpen {
     /**
-     * Registers an app open ad that shows when the app becomes active.
+     * Registers an app open ad that shows when the app comes back to the foreground. Call it once
+     * and keep the handle, for example in the app delegate.
      * Retry and reload follow [WaterfallConfig.retry] and [WaterfallConfig.autoReload].
      */
     fun register(
@@ -52,7 +53,10 @@ object MultiNativeAppOpen {
             setAdLoadCallback(adLoadCallback)
             setAdContentCallback(adContentCallback)
         }
-        if (initialLoad) ad.loadAd()
-        return MultiNativeAppOpenHandle(ad, ad.bindToIosAppOpenAutoShow(configure))
+        val handle = ad.bindToIosAppOpenAutoShow(initialLoad) {
+            this.adLogger = adLogger
+            configure()
+        }
+        return MultiNativeAppOpenHandle(ad, handle)
     }
 }

@@ -5,18 +5,33 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.saifullah.nurani.ads.core.utils.elapsedMillis
 
+/**
+ * @param isFullScreenAdReady Set by ads that cover the app: whether one is loaded and not shown yet.
+ * [FullScreenAds] follows these ads.
+ * @param canLoadBehindAd Whether the SDK keeps the current ad while the next one loads. If not, a
+ * request waits until the open ad has closed, and a timed refresh leaves a ready ad alone.
+ */
 @Stable
 class AdStateManager(
     private val reloadPolicies: Set<AdReloadPolicy>,
     private val failedAdRetryRule: AdFailedRetryRule,
     refreshStrategy: AdRefreshStrategy,
-    private val logger: AdLogger? = null,
+    logger: AdLogger? = null,
     private val scheduler: Scheduler = Scheduler(),
     tag: String?,
+    private val isFullScreenAdReady: (() -> Boolean)? = null,
+    private val canLoadBehindAd: Boolean = false,
     private val onLoadAd: () -> Unit,
 ) : DefaultAdLifecycleManager(), AdLoadCallback, AdContentCallback {
-    private val tag: String = tag ?: "AdStateManager"
+    private val name: String = tag ?: "Ad"
+    private var log = AdLog(name, logger)
+    var logger: AdLogger? = logger
+        set(value) {
+            field = value
+            log = AdLog(name, value)
+        }
     private val maxAttempt = failedAdRetryRule.maxRetry
     private var refreshIntervalMillis: Long = -1
     private var preserveOnFailure: Boolean = true
@@ -39,6 +54,13 @@ class AdStateManager(
     val attemptCount: Int get() = _attemptCount
     private var resumeScheduledLoadOnStart = false
     private var isLifecycleStarted = true
+    private var isDestroyed = false
+    private var loadedAt = 0L
+    // Set once the ad has closed and no other is loaded: a late impression is not a new show.
+    private var isAdOver = true
+    // The ad is on screen or about to be, as far as the SDK told us.
+    private var inUseUntil = 0L
+    private var loadWhenClosed = false
 
     private val adLoadRunnable: () -> Unit = {
         _isAdLoadScheduled = false
@@ -55,16 +77,17 @@ class AdStateManager(
 
 
     fun loadAd() {
+        isDestroyed = false
         _attemptCount = 0
         resumeScheduledLoadOnStart = false
         adLoadType = LoadType.Usual
-        cancelSchedule("Manual Load")
+        cancelSchedule()
         loadAdIfNotLoading()
     }
 
     fun loadAdIfIdle() {
         if (isAdAvailable || isAdLoading || isAdLoadScheduled) {
-            logDebug("automatic load skipped (available/loading/scheduled)")
+            log.d("load skipped, an ad is ready or on its way")
             return
         }
         _attemptCount = 0
@@ -74,7 +97,18 @@ class AdStateManager(
 
     private fun loadAdIfNotLoading() {
         if (isAdLoading) {
-            logDebug("load skipped (already loading)")
+            log.d("load skipped, already loading")
+            return
+        }
+        // Most SDKs drop the ready ad for the new request, and a failed one would leave nothing to show.
+        if (adLoadType == LoadType.Refreshing && !canLoadBehindAd && isFullScreenAdReady?.invoke() == true) {
+            log.d("refresh skipped, the ad is still waiting to be shown")
+            scheduleAdLoad(refreshIntervalMillis, LoadType.Refreshing)
+            return
+        }
+        loadWhenClosed = !canLoadBehindAd && isInUse
+        if (loadWhenClosed) {
+            log.d("the next ad loads once this one has closed")
             return
         }
         resetLoadState()
@@ -89,7 +123,14 @@ class AdStateManager(
             }
         }
 
-        logger?.d("Starting $tag load (Type: $adLoadType, Attempt: $_attemptCount)")
+        log.d(
+            when (adLoadType) {
+                LoadType.Usual -> "loading"
+                LoadType.Reloading -> "loading the next ad"
+                LoadType.Refreshing -> "refreshing"
+                LoadType.FailedAd -> "loading again, retry $_attemptCount of $maxAttempt"
+            },
+        )
         onLoadAd()
     }
 
@@ -102,11 +143,14 @@ class AdStateManager(
         _attemptCount = 0
         resumeScheduledLoadOnStart = false
         _isAdAvailable = true
+        loadedAt = elapsedMillis()
+        isAdOver = false
 
-        logDebug("loaded successfully")
+        log.d("loaded")
 
-        if (isRefreshingEnabled) {
-            scheduleAdLoad(refreshIntervalMillis, "Refreshing", LoadType.Refreshing)
+        // While stopped, onStart schedules it.
+        if (isRefreshingEnabled && isLifecycleStarted) {
+            scheduleAdLoad(refreshIntervalMillis, LoadType.Refreshing)
         }
     }
 
@@ -115,23 +159,25 @@ class AdStateManager(
         // Note: we don't set _isAdAvailable to false here if preserveOnFailure is true
         // and an ad was already available.
         resetLoadState()
-        logError("load failed attempt ${_attemptCount}/$maxAttempt error: $error")
         if (maxAttempt > 0 && _attemptCount < maxAttempt) {
             val delay = failedAdRetryRule.getDelayMillis(_attemptCount)
             if (isLifecycleStarted) {
-                logDebug("retry scheduled in $delay")
-                scheduleAdLoad(delay, "Retry Attempt ${_attemptCount + 1}", LoadType.FailedAd)
+                log.d("failed to load: ${error.reason()}. Next try in ${delay / 1000} s")
+                scheduleAdLoad(delay, LoadType.FailedAd)
             } else {
                 adLoadType = LoadType.FailedAd
                 resumeScheduledLoadOnStart = true
                 _isRetryingAdFailedLoad = true
-                logDebug("retry deferred until lifecycle start")
+                log.d("failed to load: ${error.reason()}. Next try when the app is back in front")
             }
         } else {
             resumeScheduledLoadOnStart = false
-            logError("max retry attempts reached")
+            log.e("failed to load: ${error.reason()}" + if (maxAttempt > 0) ". Gave up after $_attemptCount retries" else "")
         }
     }
+
+    /** True once the loaded ad is [millis] old; time asleep counts too. */
+    fun isAdOlderThan(millis: Long): Boolean = elapsedMillis() - loadedAt >= millis
 
     fun finalFailureCallback(callback: AdLoadCallback?): AdLoadCallback? = callback?.let { delegate ->
         object : AdLoadCallback {
@@ -159,26 +205,52 @@ class AdStateManager(
     // -----------------------------
 
     override fun onAdDismissed() {
-        logDebug("Ad dismissed")
+        log.d("closed")
+        onAdOver()
         reloadAdWhen(AdReloadPolicy.OnDismissed)
     }
 
     override fun onAdClicked() {
-        logDebug("clicked")
+        log.d("clicked")
         reloadAdWhen(AdReloadPolicy.OnClicked)
     }
 
     override fun onAdFailedToShow(error: AdError?) {
-        logDebug("failed to show $error")
+        log.e("failed to show: ${error.reason()}")
+        onAdOver()
         reloadAdWhen(AdReloadPolicy.OnFailedToShow)
     }
 
+    /** From the show call until the ad has closed. SDKs may still call it ready, but it is not. */
+    val isInUse: Boolean get() = elapsedMillis() < inUseUntil
+
+    /** Call right before the SDK shows the ad. */
+    fun onAdShowing() {
+        inUseUntil = elapsedMillis() + SHOW_START_MILLIS
+    }
+
+    // Some networks report only one of these two.
     override fun onAdDisplayed() {
-        logDebug("displayed")
+        log.d("impression")
+        onAdOnScreen()
     }
 
     override fun onAdShowed() {
-        logDebug("showed")
+        log.d("shown")
+        onAdOnScreen()
+    }
+
+    private fun onAdOnScreen() {
+        if (isFullScreenAdReady == null || isAdOver) return
+        inUseUntil = elapsedMillis() + LONGEST_AD_MILLIS
+        FullScreenAds.tracker.shown(this)
+    }
+
+    private fun onAdOver() {
+        val isNextReady = isFullScreenAdReady ?: return
+        inUseUntil = 0L
+        isAdOver = !isNextReady()
+        FullScreenAds.tracker.ended(this)
     }
 
     // -----------------------------
@@ -186,18 +258,20 @@ class AdStateManager(
     // -----------------------------
 
     override fun onDestroy() {
+        isDestroyed = true
         isLifecycleStarted = false
         resumeScheduledLoadOnStart = false
-        cancelSchedule("Lifecycle Destroy")
+        cancelSchedule()
         resetLoadState()
         _isAdAvailable = false
+        onAdOver()
         super.onDestroy()
     }
 
     override fun onStop() {
         isLifecycleStarted = false
         resumeScheduledLoadOnStart = resumeScheduledLoadOnStart || isAdLoadScheduled
-        cancelSchedule("Lifecycle Stop")
+        cancelSchedule()
     }
 
     override fun onStart() {
@@ -206,7 +280,7 @@ class AdStateManager(
             resumeScheduledLoadOnStart = false
             loadAdIfNotLoading()
         } else if (isRefreshingEnabled && !isAdLoading) {
-            scheduleAdLoad(refreshIntervalMillis, "Lifecycle Start", LoadType.Refreshing)
+            scheduleAdLoad(refreshIntervalMillis, LoadType.Refreshing)
         }
     }
 
@@ -216,47 +290,40 @@ class AdStateManager(
 
     private fun reloadAdWhen(policy: AdReloadPolicy) {
 
-        if (!reloadPolicies.contains(policy)) return
+        if (isDestroyed || (policy !in reloadPolicies && !loadWhenClosed)) return
+        if (isFullScreenAdReady?.invoke() == true) {
+            log.d("the next ad is already loaded")
+            return
+        }
 
-        logDebug("reload triggered by $policy")
-
-        cancelSchedule("Reload Policy")
+        cancelSchedule()
         adLoadType = LoadType.Reloading
         loadAdIfNotLoading()
     }
 
-    private fun scheduleAdLoad(
-        delayMillis: Long,
-        reason: String,
-        type: LoadType = LoadType.Usual
-    ) {
-        cancelSchedule("Reschedule")
+    private fun scheduleAdLoad(delayMillis: Long, type: LoadType) {
+        cancelSchedule()
         adLoadType = type
         _isAdLoadScheduled = true
         if (type == LoadType.FailedAd) {
             _isRetryingAdFailedLoad = true
         }
         scheduler.schedule(delayMillis, adLoadRunnable)
-        logDebug("scheduled load in $delayMillis reason: $reason type: $type")
     }
 
-    private fun cancelSchedule(reason: String) {
+    private fun cancelSchedule() {
         scheduler.cancel(adLoadRunnable)
         _isAdLoadScheduled = false
-        logDebug("cancelled scheduled load reason: $reason")
     }
 
-    private val localLogger: AdLogger = logger ?: io.github.saifullah.nurani.ads.core.utils.DefaultAdLogger(this.tag)
-
-    private fun logDebug(msg: String) {
-        localLogger.d(msg)
-    }
-
-    private fun logError(msg: String) {
-        localLogger.e(msg)
-    }
+    private fun AdError?.reason(): String = if (this == null) "no reason given" else "$message (code $code)"
 
     private enum class LoadType {
         Usual, FailedAd, Reloading, Refreshing;
+    }
+
+    private companion object {
+        // How long an SDK may take to open its screen.
+        const val SHOW_START_MILLIS = 10_000L
     }
 }

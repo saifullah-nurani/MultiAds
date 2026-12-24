@@ -24,7 +24,7 @@ class AppLovinRewardedAd(
     private var mRewardedAd: MARewardedAd? = null
     private var adDelegate: NSObject? = null
 
-    override val isAdAvailable: Boolean get() = mRewardedAd?.isReady() ?: false
+    override val isAdAvailable: Boolean get() = !adStateManager.isInUse && mRewardedAd?.isReady() == true
 
     override fun loadAd() {
         if (isAdAvailable) return
@@ -32,11 +32,9 @@ class AppLovinRewardedAd(
     }
 
     override fun onAdLoad() {
-        if (adConfig?.isTestModeEnabled != true) {
-            require(adUnitId.isNotEmpty()) { "$TAG: adUnitId must not be empty." }
-        }
-        val finalAdUnitId = if (adConfig?.isTestModeEnabled == true) TEST_AD_UNIT_ID else adUnitId
-        mRewardedAd = MARewardedAd.sharedWithAdUnitIdentifier(finalAdUnitId)
+        require(adUnitId.isNotEmpty()) { "$TAG: adUnitId must not be empty." }
+        if (adConfig?.isTestModeEnabled == true) noteAppLovinTestMode()
+        mRewardedAd = MARewardedAd.sharedWithAdUnitIdentifier(adUnitId)
         val delegate = object : NSObject(), MARewardedAdDelegateProtocol {
             override fun didLoadAd(ad: MAAd) {
                 adStateManager.onAdLoaded()
@@ -76,7 +74,6 @@ class AppLovinRewardedAd(
             }
 
             override fun didRewardUserForAd(ad: MAAd, withReward: MAReward) {
-                println("AppLovinRewardedAd [iOS]: didRewardUserForAd delegate method called. userRewardedCallback is $userRewardedCallback")
                 userRewardedCallback?.invoke()
             }
         }
@@ -97,6 +94,7 @@ class AppLovinRewardedAd(
     override fun showAd(onUserRewarded: () -> Unit) {
         if (isAdAvailable) {
             userRewardedCallback = onUserRewarded
+            adStateManager.onAdShowing()
             mRewardedAd?.showAdForPlacement(null)
         }
     }
@@ -104,12 +102,14 @@ class AppLovinRewardedAd(
     override fun showAd(owner: UIViewController, onUserRewarded: () -> Unit) {
         if (isAdAvailable) {
             userRewardedCallback = onUserRewarded
+            adStateManager.onAdShowing()
             mRewardedAd?.showAdForPlacement(null)
         }
     }
 
     override fun tryShowAd(): Boolean {
         if (isAdAvailable) {
+            adStateManager.onAdShowing()
             mRewardedAd?.showAdForPlacement(null)
             return true
         }
@@ -126,7 +126,6 @@ class AppLovinRewardedAd(
             return AppLovinRewardedAd(adUnitId, null, adConfig)
         }
 
-        const val TEST_AD_UNIT_ID: String = "YOUR_MAX_TEST_AD_UNIT_ID"
         const val TAG: String = "AppLovinRewardedAd"
     }
 }

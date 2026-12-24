@@ -125,6 +125,7 @@ kotlin {
 
         androidMain {
             dependencies {
+                implementation(libs.compose.foundation.layout)
                 api(libs.play.services.ads)
                 // Add Android-specific dependencies here. Note that this source set depends on
                 // commonMain by default and will correctly pull the Android artifacts of any KMP

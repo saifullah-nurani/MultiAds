@@ -47,7 +47,6 @@ class AdmobRewardedAd(
             }
         }
 
-
     override val isAdAvailable: Boolean get() = mRewarded != null
 
     override fun loadAd() {
@@ -55,9 +54,8 @@ class AdmobRewardedAd(
         reloadAd()
     }
 
-
-    override fun onAdLoad() {
-        RewardedAd.load(context, adUnitId, adRequest, rewardedAdLoadCallback)
+    override fun onAdLoad() = AdmobAds.whenReady {
+        if (isAdLoading) RewardedAd.load(context, adUnitId, adRequest, rewardedAdLoadCallback)
     }
 
     override fun clean() {
@@ -68,16 +66,15 @@ class AdmobRewardedAd(
         showAd(owner = owner, onUserRewarded = {})
     }
 
-
     fun showAd(activity: Activity, listener: OnUserEarnedRewardListener) {
-        if (isAdAvailable) {
-            mRewarded!!.setImmersiveMode(isImmersiveModeEnabled)
-            mRewarded!!.fullScreenContentCallback =
-                FullScreenContentCallback(adStateManager, adScreenContentCallback, ::clean)
-            mRewarded!!.show(activity) {
-                listener.onUserEarnedReward(it)
-                userRewardedCallback?.invoke()
-            }
+        val ad = mRewarded ?: return
+        // An ad can be shown once, so a double tap finds nothing to show.
+        mRewarded = null
+        ad.setImmersiveMode(isImmersiveModeEnabled)
+        ad.fullScreenContentCallback = FullScreenContentCallback(adStateManager, adScreenContentCallback)
+        ad.show(activity) {
+            listener.onUserEarnedReward(it)
+            userRewardedCallback?.invoke()
         }
     }
 
@@ -89,9 +86,9 @@ class AdmobRewardedAd(
     @Throws(IllegalStateException::class)
     fun showAdOrThrow(listener: OnUserEarnedRewardListener) {
         val activity = findActivity(context)
-        checkNotNull(activity) { "${TAG}: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "${TAG}: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity, listener)
     }
 
@@ -121,9 +118,7 @@ class AdmobRewardedAd(
             showAdOrThrow(listener)
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }

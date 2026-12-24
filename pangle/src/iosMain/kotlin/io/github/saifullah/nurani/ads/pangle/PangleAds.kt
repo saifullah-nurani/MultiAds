@@ -12,6 +12,7 @@ actual object PangleAds {
     fun init(appId: String, onComplete: ((Boolean) -> Unit)? = null) {
         val config = PAGConfig.shareConfig()
         config.appID = appId
+        startedWithTestApp = appId == PangleTestIds.APP
         PAGSdk.startWithConfig(config) { success, error ->
             if (success) {
                 isInitialized = true

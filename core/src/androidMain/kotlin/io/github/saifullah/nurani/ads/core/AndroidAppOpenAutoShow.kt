@@ -6,7 +6,8 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import kotlin.reflect.KClass
 
-class AndroidAppOpenAutoShowBuilder internal constructor() {
+/** Says on which screens an app open ad may show when the app comes to the foreground. */
+class AndroidAppOpenAutoShowBuilder internal constructor() : AppOpenAutoShowBuilder() {
     internal val activityRules = mutableListOf<ActivityRule>()
     internal val fragmentRules = mutableListOf<FragmentRule>()
 
@@ -60,36 +61,26 @@ class AndroidAppOpenAutoShowBuilder internal constructor() {
     )
 }
 
+/**
+ * Shows this ad when the app comes back to the foreground, until
+ * [AppOpenAdLifecycleManager.dispose]. One ad is bound at a time; binding another replaces it.
+ *
+ * @param initialLoad Load the first ad now, or when the app is opened if it is not open yet.
+ */
 fun <T : AppOpenAd> T.bindToAndroidAppOpenAutoShow(
     application: Application,
-    configure: AndroidAppOpenAutoShowBuilder.() -> Unit = {
-        anyActivity(Lifecycle.Event.ON_RESUME)
-    }
+    initialLoad: Boolean = false,
+    configure: AndroidAppOpenAutoShowBuilder.() -> Unit = { anyActivity() }
 ): T {
     val builder = AndroidAppOpenAutoShowBuilder().apply(configure)
+    if (builder.activityRules.isEmpty() && builder.fragmentRules.isEmpty()) builder.anyActivity()
 
-    AppOpenAdLifecycleManager.init(application, this)
-    AppOpenAdLifecycleManager.setAd(this)
-    AppOpenAdLifecycleManager.clearRules()
-
-    if (builder.activityRules.isEmpty() && builder.fragmentRules.isEmpty()) {
-        AppOpenAdLifecycleManager.registerActivityRule(Activity::class.java, Lifecycle.Event.ON_RESUME)
-        return this
-    }
-
-    builder.activityRules.forEach { rule ->
-        AppOpenAdLifecycleManager.registerActivityRule(
-            activityClass = rule.activityClass.java,
-            event = rule.event,
-            condition = rule.condition
-        )
-    }
-    builder.fragmentRules.forEach { rule ->
-        AppOpenAdLifecycleManager.registerFragmentRule(
-            fragmentClass = rule.fragmentClass.java,
-            event = rule.event,
-            condition = rule.condition
-        )
-    }
+    val manager = AppOpenAdLifecycleManager
+    manager.watchActivities(application)
+    manager.setAd(this, builder)
+    manager.clearRules()
+    builder.activityRules.forEach { manager.registerActivityRule(it.activityClass.java, it.event, it.condition) }
+    builder.fragmentRules.forEach { manager.registerFragmentRule(it.fragmentClass.java, it.event, it.condition) }
+    if (initialLoad) manager.loadFirstAd()
     return this
 }

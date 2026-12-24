@@ -42,7 +42,6 @@ class AdmobInterstitialAd(
             }
         }
 
-
     override val isAdAvailable: Boolean get() = mInterstitialAd != null
 
     override fun loadAd() {
@@ -50,9 +49,8 @@ class AdmobInterstitialAd(
         reloadAd()
     }
 
-
-    override fun onAdLoad() {
-        InterstitialAd.load(context, adUnitId, adRequest, interstitialAdLoadCallback)
+    override fun onAdLoad() = AdmobAds.whenReady {
+        if (isAdLoading) InterstitialAd.load(context, adUnitId, adRequest, interstitialAdLoadCallback)
     }
 
     override fun clean() {
@@ -60,19 +58,20 @@ class AdmobInterstitialAd(
     }
 
     override fun showAd(owner: Activity) {
-        if (isAdAvailable) {
-            mInterstitialAd!!.setImmersiveMode(isImmersiveModeEnabled)
-            mInterstitialAd!!.fullScreenContentCallback = FullScreenContentCallback(adStateManager, adScreenContentCallback, ::clean)
-            mInterstitialAd!!.show(owner)
-        }
+        val ad = mInterstitialAd ?: return
+        // An ad can be shown once, so a double tap finds nothing to show.
+        mInterstitialAd = null
+        ad.setImmersiveMode(isImmersiveModeEnabled)
+        ad.fullScreenContentCallback = FullScreenContentCallback(adStateManager, adScreenContentCallback)
+        ad.show(owner)
     }
 
     @Throws(IllegalStateException::class)
     fun showAdOrThrow() {
         val activity = findActivity(context)
-        checkNotNull(activity) { "${TAG}: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "${TAG}: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity)
     }
 
@@ -81,9 +80,7 @@ class AdmobInterstitialAd(
             showAdOrThrow()
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }

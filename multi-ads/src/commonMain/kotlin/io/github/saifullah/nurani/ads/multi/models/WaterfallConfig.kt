@@ -1,5 +1,6 @@
 package io.github.saifullah.nurani.ads.multi.models
 
+import androidx.compose.runtime.Immutable
 import kotlin.math.pow
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -14,6 +15,7 @@ enum class AdNetwork {
 }
 
 /** One network in a waterfall. A lower [priority] number is tried first. */
+@Immutable
 data class AdNetworkConfig(
     val network: AdNetwork,
     val adUnitId: String,
@@ -27,6 +29,7 @@ data class AdNetworkConfig(
  *
  * Delay before retry `n` (1-based) is `delayMillis * multiplier^(n-1)`, capped at [maxDelayMillis].
  */
+@Immutable
 data class WaterfallRetry(
     val maxCycles: Int = 3,
     val delayMillis: Long = 5_000,
@@ -63,6 +66,7 @@ data class WaterfallRetry(
  * @param expiryMillis How long a loaded full-screen ad stays usable. `null` uses the format
  *   default (about 1 hour, 4 hours for app open); `0` never expires it.
  */
+@Immutable
 data class AutoReload(
     val intervalMillis: Long = 0,
     val afterShow: Boolean = true,
@@ -89,6 +93,7 @@ data class AutoReload(
  * @param priorityGraceMillis When a lower-priority network loads while a higher-priority one is
  *   still loading, wait at most this long for the higher one before taking the loaded ad.
  */
+@Immutable
 data class WaterfallConfig(
     val networks: List<AdNetworkConfig>,
     val maxConcurrentLoads: Int = DEFAULT_CONCURRENT_LOADS,

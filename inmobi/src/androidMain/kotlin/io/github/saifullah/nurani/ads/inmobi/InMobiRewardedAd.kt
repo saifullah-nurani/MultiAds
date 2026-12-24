@@ -44,6 +44,11 @@ class InMobiRewardedAd(
             adScreenContentCallback?.onAdShowed()
         }
 
+        override fun onAdImpression(ad: InMobiInterstitial) {
+            adStateManager.onAdDisplayed()
+            adScreenContentCallback?.onAdDisplayed()
+        }
+
         override fun onAdClicked(ad: InMobiInterstitial, params: Map<Any, Any>?) {
             adStateManager.onAdClicked()
             adScreenContentCallback?.onAdClicked()
@@ -67,10 +72,12 @@ class InMobiRewardedAd(
         }
     }
 
-    override val isAdAvailable: Boolean get() = mRewarded != null && mRewarded!!.isReady()
+    override val isAdAvailable: Boolean
+        get() = !adStateManager.isInUse && mRewarded?.isReady() == true &&
+            !adStateManager.isAdOlderThan(AD_LIFETIME_MILLIS)
 
     override fun loadAd() {
-        if (mRewarded != null && mRewarded!!.isReady()) return
+        if (isAdAvailable) return
         reloadAd()
     }
 
@@ -84,11 +91,9 @@ class InMobiRewardedAd(
             adLoadListener?.onAdFailedToLoad(adError)
             return
         }
-        if (!adConfig.isTestModeEnabled) {
-            check(placementId != 0L) { "$TAG: placementId must be set." }
-        }
-        val finalPlacementId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else placementId
-        mRewarded = InMobiInterstitial(context, finalPlacementId, rewardedAdListener)
+        check(placementId != 0L) { "$TAG: placementId must be set." }
+        if (adConfig.isTestModeEnabled) noteInMobiTestMode()
+        mRewarded = InMobiInterstitial(context, placementId, rewardedAdListener)
         mRewarded!!.load()
     }
 
@@ -107,9 +112,9 @@ class InMobiRewardedAd(
     @Throws(IllegalStateException::class)
     fun showAdOrThrow(listener: OnUserRewardedListener) {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity, listener)
     }
 
@@ -120,6 +125,7 @@ class InMobiRewardedAd(
     override fun showAd(owner: PlatformActivity, onUserRewarded: () -> Unit) {
         if (isAdAvailable) {
             setOnUserRewarded(onUserRewarded)
+            adStateManager.onAdShowing()
             mRewarded!!.show()
         }
     }
@@ -133,9 +139,7 @@ class InMobiRewardedAd(
             showAdOrThrow(listener)
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -143,14 +147,12 @@ class InMobiRewardedAd(
     fun tryShowAd(onUserRewarded: () -> Unit): Boolean {
         try {
             val activity = findActivity(context)
-            checkNotNull(activity) { "$TAG: Context is not an Activity." }
-            check(isAdAvailable) { "$TAG: is not loaded." }
+            checkNotNull(activity) { "The context is not an Activity" }
+            check(isAdAvailable) { "No ad is loaded" }
             showAd(activity, onUserRewarded)
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -165,7 +167,6 @@ class InMobiRewardedAd(
             return InMobiRewardedAd(context, placementId, null, null)
         }
 
-        const val TEST_AD_UNIT_ID: Long = 10000718283L
         const val TAG: String = "InMobiRewardedAd"
     }
 }

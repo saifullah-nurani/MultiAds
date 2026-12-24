@@ -146,7 +146,7 @@ class MetaBannerView @JvmOverloads constructor(
     fun loadAd() {
         if (stateManager == null) {
             stateManager =
-                AdStateManager(reloadPolicies, retryRule, disable(), null, Scheduler(null), requestTag ?: TAG) {
+                AdStateManager(reloadPolicies, retryRule, disable(), logger, Scheduler(null), requestTag ?: TAG) {
                     loadAdInternally(context)
                 }
         }
@@ -156,24 +156,19 @@ class MetaBannerView @JvmOverloads constructor(
 
     @SuppressLint("MissingPermission")
     private fun loadAdInternally(context: Context) {
-        if (!testMode) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId!!.isNotEmpty()) { "placementId must not be empty." }
-        }
         if (!keepAdSlot) {
             visibility = GONE
         }
         destroyAd(resetStateManager = false)
         currentAdSize = bannerAd?.getSize() ?: AdSize.BANNER_HEIGHT_50
 
-        val finalPlacementId = if (testMode) TEST_AD_UNIT_ID else placementId
+        val finalPlacementId = metaPlacement(placementId, META_TEST_IMAGE, testMode)
 
         adView = AdView(context, finalPlacementId, currentAdSize)
 
         val adListenerWrapper = object : AdListener {
             override fun onError(ad: Ad?, adError: AdError?) {
                 val msg = adError?.errorMessage ?: "Unknown error"
-                log("Load failed: $msg")
                 val error =
                     if (adError != null) MetaUtils.adErrorFrom(adError) else CoreAdError(
                         -1,
@@ -187,20 +182,17 @@ class MetaBannerView @JvmOverloads constructor(
             }
 
             override fun onAdLoaded(ad: Ad?) {
-                log("Banner loaded")
                 stateManager?.onAdLoaded()
                 adListener?.onAdLoaded()
                 fadeIn()
             }
 
             override fun onAdClicked(ad: Ad?) {
-                log("Ad clicked")
                 adListener?.onAdClicked()
                 stateManager?.onAdClicked()
             }
 
             override fun onLoggingImpression(ad: Ad?) {
-                log("Ad Showed")
                 adListener?.onAdDisplayed()
                 stateManager?.onAdDisplayed()
             }
@@ -212,8 +204,6 @@ class MetaBannerView @JvmOverloads constructor(
 
         addView(adView)
         adView!!.loadAd(config)
-
-        log("Loading banner...")
     }
 
     private fun fadeIn() {
@@ -239,12 +229,9 @@ class MetaBannerView @JvmOverloads constructor(
         }
     }
 
-    private fun log(msg: String?) {
-        logger?.d("$TAG : $msg")
-    }
-
     fun setAdLogger(logger: AdLogger?) {
         this.logger = logger
+        stateManager?.logger = logger
     }
 
     fun setTestModeEnabled(enabled: Boolean) {
@@ -304,7 +291,6 @@ class MetaBannerView @JvmOverloads constructor(
     }
 
     companion object {
-        const val TEST_AD_UNIT_ID: String = "IMG_16_9_APP_INSTALL#YOUR_PLACEMENT_ID"
         const val TAG: String = "MetaBannerView"
     }
 }

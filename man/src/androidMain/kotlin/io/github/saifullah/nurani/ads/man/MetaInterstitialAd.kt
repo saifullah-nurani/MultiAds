@@ -8,7 +8,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.facebook.ads.Ad
 import com.facebook.ads.AdError
 import com.facebook.ads.InterstitialAd
-import com.facebook.ads.InterstitialAdListener
+import com.facebook.ads.InterstitialAdExtendedListener
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AdError as CoreAdError
 import io.github.saifullah.nurani.ads.core.Scheduler
@@ -23,17 +23,29 @@ class MetaInterstitialAd(
     private var mInterstitialAd: InterstitialAd? = null
     private var isShowingAd = false
 
-    private val interstitialAdListener = object : InterstitialAdListener {
+    private val interstitialAdListener = object : InterstitialAdExtendedListener {
         override fun onInterstitialDisplayed(ad: Ad?) {
             adStateManager.onAdShowed()
             adScreenContentCallback?.onAdShowed()
         }
 
-        override fun onInterstitialDismissed(ad: Ad?) {
+        override fun onInterstitialDismissed(ad: Ad?) = onClosed()
+
+        // Called instead of onInterstitialDismissed when Android removed the ad screen, for example
+        // in a singleTask app that was reopened from its icon.
+        override fun onInterstitialActivityDestroyed() {
+            if (isShowingAd) onClosed()
+        }
+
+        private fun onClosed() {
             clean()
             adStateManager.onAdDismissed()
             adScreenContentCallback?.onAdDismissed()
         }
+
+        override fun onRewardedAdCompleted() {}
+        override fun onRewardedAdServerSucceeded() {}
+        override fun onRewardedAdServerFailed() {}
 
         override fun onError(ad: Ad?, adError: AdError?) {
             val error =
@@ -70,19 +82,16 @@ class MetaInterstitialAd(
         }
     }
 
-    override val isAdAvailable: Boolean get() = mInterstitialAd != null && mInterstitialAd!!.isAdLoaded
+    override val isAdAvailable: Boolean
+        get() = !isShowingAd && mInterstitialAd?.run { isAdLoaded && !isAdInvalidated } == true
 
     override fun loadAd() {
-        if (mInterstitialAd != null && mInterstitialAd!!.isAdLoaded) return
+        if (isAdAvailable) return
         reloadAd()
     }
 
     override fun onAdLoad() {
-        if (!adConfig.isTestModeEnabled) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId.isNotEmpty()) { "placementId must not be empty." }
-        }
-        val finalPlacementId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else placementId
+        val finalPlacementId = metaPlacement(placementId, META_TEST_IMAGE, adConfig.isTestModeEnabled)
 
         mInterstitialAd?.destroy()
 
@@ -103,16 +112,23 @@ class MetaInterstitialAd(
     override fun showAd(owner: Activity) {
         if (isAdAvailable) {
             isShowingAd = true
-            mInterstitialAd!!.show()
+            adStateManager.onAdShowing()
+            // isShowingAd is false again when Meta reported the problem itself.
+            if (!mInterstitialAd!!.show() && isShowingAd) {
+                val error = CoreAdError(-1, "Meta did not show the ad")
+                clean()
+                adStateManager.onAdFailedToShow(error)
+                adScreenContentCallback?.onAdFailedToShow(error)
+            }
         }
     }
 
     @Throws(IllegalStateException::class)
     fun showAdOrThrow() {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity)
     }
 
@@ -121,9 +137,7 @@ class MetaInterstitialAd(
             showAdOrThrow()
             return true
         } catch (e: IllegalStateException) {
-            if (adLogger != null) {
-                adLogger!!.e(e.message)
-            }
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -143,7 +157,6 @@ class MetaInterstitialAd(
             return with(context, context.getString(placementIdRes))
         }
 
-        const val TEST_AD_UNIT_ID: String = "IMG_16_9_APP_INSTALL#YOUR_PLACEMENT_ID"
 
         const val TAG: String = "MetaInterstitialAd"
     }

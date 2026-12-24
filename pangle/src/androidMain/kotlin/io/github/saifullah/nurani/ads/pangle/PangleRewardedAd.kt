@@ -5,9 +5,10 @@ import android.content.Context
 import android.os.Handler
 import androidx.annotation.StringRes
 import androidx.lifecycle.LifecycleOwner
+import com.bytedance.sdk.openadsdk.api.model.PAGErrorModel
 import com.bytedance.sdk.openadsdk.api.reward.PAGRewardItem
 import com.bytedance.sdk.openadsdk.api.reward.PAGRewardedAd
-import com.bytedance.sdk.openadsdk.api.reward.PAGRewardedAdInteractionListener
+import com.bytedance.sdk.openadsdk.api.reward.PAGRewardedAdInteractionCallback
 import com.bytedance.sdk.openadsdk.api.reward.PAGRewardedAdLoadListener
 import com.bytedance.sdk.openadsdk.api.reward.PAGRewardedRequest
 import io.github.saifullah.nurani.ads.core.AdConfig
@@ -37,10 +38,12 @@ class PangleRewardedAd(
 
         override fun onAdLoaded(rewardedAd: PAGRewardedAd) {
             mRewarded = rewardedAd
-            rewardedAd.setAdInteractionListener(object : PAGRewardedAdInteractionListener {
+            rewardedAd.setAdInteractionCallback(object : PAGRewardedAdInteractionCallback() {
                 override fun onAdShowed() {
                     adStateManager.onAdShowed()
                     adScreenContentCallback?.onAdShowed()
+                    adStateManager.onAdDisplayed()
+                    adScreenContentCallback?.onAdDisplayed()
                 }
 
                 override fun onAdClicked() {
@@ -49,17 +52,22 @@ class PangleRewardedAd(
                 }
 
                 override fun onAdDismissed() {
-                    clean()
                     adStateManager.onAdDismissed()
                     adScreenContentCallback?.onAdDismissed()
+                }
+
+                override fun onAdShowFailed(error: PAGErrorModel) {
+                    val adError = PangleUtils.adErrorFrom(error.errorCode, error.errorMessage)
+                    adStateManager.onAdFailedToShow(adError)
+                    adScreenContentCallback?.onAdFailedToShow(adError)
                 }
 
                 override fun onUserEarnedReward(rewardItem: PAGRewardItem?) {
                     userRewardedCallback?.invoke()
                 }
 
-                override fun onUserEarnedRewardFail(errorCode: Int, errorMessage: String) {
-                    adLogger?.e("$TAG: User earned reward fail - code: $errorCode, message: $errorMessage")
+                override fun onUserEarnedRewardFail(error: PAGErrorModel) {
+                    log.e("reward not granted: ${error.errorMessage} (code ${error.errorCode})")
                 }
             })
             adStateManager.onAdLoaded()
@@ -84,10 +92,7 @@ class PangleRewardedAd(
             adLoadListener?.onAdFailedToLoad(adError)
             return
         }
-        if (!adConfig.isTestModeEnabled) {
-            require(adUnitId.isNotEmpty()) { "$TAG: adUnitId must not be empty." }
-        }
-        val finalAdUnitId = if (adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else adUnitId
+        val finalAdUnitId = pangleAdUnit(adUnitId, PangleTestIds.REWARDED, adConfig.isTestModeEnabled)
         val request = PAGRewardedRequest()
         PAGRewardedAd.loadAd(finalAdUnitId, request, rewardedAdLoadListener)
     }
@@ -107,9 +112,9 @@ class PangleRewardedAd(
     @Throws(IllegalStateException::class)
     fun showAdOrThrow(listener: OnUserRewardedListener) {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
+        checkNotNull(activity) { "The context is not an Activity" }
 
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity, listener)
     }
 
@@ -118,10 +123,11 @@ class PangleRewardedAd(
     }
 
     override fun showAd(owner: PlatformActivity, onUserRewarded: () -> Unit) {
-        if (isAdAvailable) {
-            setOnUserRewarded(onUserRewarded)
-            mRewarded!!.show(owner)
-        }
+        val ad = mRewarded ?: return
+        // An ad can be shown once, so a double tap finds nothing to show.
+        mRewarded = null
+        setOnUserRewarded(onUserRewarded)
+        ad.show(owner)
     }
 
     override fun tryShowAd(): Boolean {
@@ -133,7 +139,7 @@ class PangleRewardedAd(
             showAdOrThrow(listener)
             return true
         } catch (e: IllegalStateException) {
-            adLogger?.e(e.message)
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -141,12 +147,12 @@ class PangleRewardedAd(
     fun tryShowAd(onUserRewarded: () -> Unit): Boolean {
         try {
             val activity = findActivity(context)
-            checkNotNull(activity) { "$TAG: Context is not an Activity." }
-            check(isAdAvailable) { "$TAG: is not loaded." }
+            checkNotNull(activity) { "The context is not an Activity" }
+            check(isAdAvailable) { "No ad is loaded" }
             showAd(activity, onUserRewarded)
             return true
         } catch (e: IllegalStateException) {
-            adLogger?.e(e.message)
+            log.e("not shown: ${e.message}")
             return false
         }
     }
@@ -166,7 +172,6 @@ class PangleRewardedAd(
             return with(context, context.getString(adUnitIdRes))
         }
 
-        const val TEST_AD_UNIT_ID: String = "983586223"
         const val TAG: String = "PangleRewardedAd"
     }
 }

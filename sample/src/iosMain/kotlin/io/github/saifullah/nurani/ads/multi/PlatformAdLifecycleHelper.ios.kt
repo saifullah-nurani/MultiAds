@@ -1,12 +1,22 @@
 package io.github.saifullah.nurani.ads.multi
 
-import io.github.saifullah.nurani.ads.core.AppOpenAd
 import io.github.saifullah.nurani.ads.core.compose.PlatformActivity
+import io.github.saifullah.nurani.ads.multi.models.WaterfallConfig
 
 actual object PlatformAdLifecycleHelper {
-    actual fun registerTestTrigger(activity: PlatformActivity?, ad: AppOpenAd, onLog: (String) -> Unit) {
-        onLog("Auto-Trigger lifecycle observer not supported on iOS (Android only).")
+    private var autoShow: MultiNativeAppOpenHandle? = null
+
+    actual fun startAutoShow(activity: PlatformActivity?, waterfall: WaterfallConfig, onLog: (String) -> Unit) {
+        stopAutoShow()
+        autoShow = MultiNativeAppOpen.register(
+            waterfallConfig = waterfall,
+            adLoadCallback = autoShowLoadCallback(onLog),
+            adContentCallback = autoShowContentCallback(onLog),
+        )
     }
 
-    actual fun clearTriggers() {}
+    actual fun stopAutoShow() {
+        autoShow?.dispose()
+        autoShow = null
+    }
 }

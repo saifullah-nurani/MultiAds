@@ -6,6 +6,7 @@ import io.github.saifullah.nurani.ads.admob.utils.adErrorFrom
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.Scheduler
 import io.github.saifullah.nurani.ads.core.compose.PlatformActivity
+import io.github.saifullah.nurani.ads.core.topViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSError
 import platform.UIKit.UIViewController
@@ -18,6 +19,8 @@ class AdmobRewardedAd(
     adRequest: GADRequest?,
 ) : RewardedAdState(uIViewController, Scheduler(), adConfig, TAG) {
     private var mRewardedAd: GADRewardedAd? = null
+    // Kept until it closes: the SDK holds neither the ad nor its delegate.
+    private var shownAd: GADRewardedAd? = null
     private var adDelegate: GoogleMobileAds.GADFullScreenContentDelegateProtocol? = null
     private val adUnitId: String =
         if (this.adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else adUnitId
@@ -30,7 +33,6 @@ class AdmobRewardedAd(
         reloadAd()
     }
 
-
     override fun onAdLoad() {
         GADRewardedAd.loadWithAdUnitID(
             adUnitId,
@@ -39,7 +41,7 @@ class AdmobRewardedAd(
             if (error != null) {
                 adStateManager.onAdFailedToLoad(error.adErrorFrom())
                 adLoadListener?.onAdFailedToLoad(error.adErrorFrom())
-            if (!adStateManager.shouldPreserveOnFailure) {
+                if (!adStateManager.shouldPreserveOnFailure) {
                     mRewardedAd = null
                 }
                 return@loadWithAdUnitID
@@ -53,6 +55,10 @@ class AdmobRewardedAd(
 
     override fun clean() {
         mRewardedAd = null
+    }
+
+    private fun release() {
+        shownAd = null
         adDelegate = null
     }
 
@@ -60,24 +66,24 @@ class AdmobRewardedAd(
         showAd(owner, onUserRewarded = {})
     }
 
-
-    private fun showAd(controller: UIViewController?, onUserRewarded: () -> Unit = {}) {
-        if (isAdAvailable) {
-            val viewController = controller ?: platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
-            if (viewController == null) {
-                println("AdmobRewardedAd [iOS]: Cannot present ad, rootViewController is null.")
-                return
-            }
-            println("AdmobRewardedAd [iOS]: showAd called, userRewardedCallback is $userRewardedCallback")
-            val delegate = fullScreenContentCallback(adStateManager, adScreenContentCallback, ::clean)
-            adDelegate = delegate
-            mRewardedAd!!.fullScreenContentDelegate = delegate
-            mRewardedAd!!.presentFromRootViewController(viewController) {
-                println("AdmobRewardedAd [iOS]: presentFromRootViewController reward handler triggered")
-                onUserRewarded()
-                userRewardedCallback?.invoke()
-            }
+    private fun showAd(controller: UIViewController?, onUserRewarded: () -> Unit = {}): Boolean {
+        val ad = mRewardedAd ?: return false
+        val viewController = controller ?: topViewController()
+        if (viewController == null) {
+            log.e("not shown: no view controller to show it from")
+            return false
         }
+        // An ad can be shown once, so a double tap finds nothing to show.
+        mRewardedAd = null
+        shownAd = ad
+        val delegate = fullScreenContentCallback(adStateManager, adScreenContentCallback, ::release)
+        adDelegate = delegate
+        ad.fullScreenContentDelegate = delegate
+        ad.presentFromRootViewController(viewController) {
+            onUserRewarded()
+            userRewardedCallback?.invoke()
+        }
+        return true
     }
 
     fun showAd(owner: PlatformActivity?) {
@@ -95,10 +101,7 @@ class AdmobRewardedAd(
         showAd(controller = owner, onUserRewarded)
     }
 
-    override fun tryShowAd(): Boolean {
-        showAd(null)
-        return true
-    }
+    override fun tryShowAd(): Boolean = showAd(controller = null)
 
     companion object {
 

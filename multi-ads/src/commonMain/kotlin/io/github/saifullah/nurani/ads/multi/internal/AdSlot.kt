@@ -33,7 +33,10 @@ internal interface SlotEvents<H : Any> {
 internal class AdSlot<H : Any>(
     private val loader: NetworkLoader<H>,
     private val scheduler: TaskScheduler,
-    /** Format default for [io.github.saifullah.nurani.ads.multi.models.AutoReload.expiryMillis]; 0 = never. */
+    /**
+     * Format default for [io.github.saifullah.nurani.ads.multi.models.AutoReload.expiryMillis].
+     * 0 = this format never expires, whatever the config says.
+     */
     private val defaultExpiryMillis: Long,
     private val events: SlotEvents<H>,
 ) {
@@ -66,6 +69,7 @@ internal class AdSlot<H : Any>(
     /** Loads an ad unless one is held, loading, waiting to retry or showing. */
     fun load() {
         if (destroyed || isShowing) return
+        expireIfDue()
         if (current != null || run != null || retryTask != null) return
         retryCount = 0
         startRun(replaceCurrent = false)
@@ -123,7 +127,9 @@ internal class AdSlot<H : Any>(
         if (value && !destroyed) {
             val task = deferred
             deferred = null
-            task?.invoke()
+            expireIfDue()
+            // An expired ad may have started a load already.
+            if (run == null) task?.invoke()
         }
     }
 
@@ -236,10 +242,13 @@ internal class AdSlot<H : Any>(
         config?.autoReload?.intervalMillis?.takeIf { it > 0 }?.let(::scheduleInterval)
     }
 
+    private val expiryMillis: Long
+        get() = if (defaultExpiryMillis <= 0) 0 else config?.autoReload?.expiryMillis ?: defaultExpiryMillis
+
     private fun scheduleExpiry() {
         expiryTask?.cancel()
         expiryTask = null
-        val expiry = config?.autoReload?.expiryMillis ?: defaultExpiryMillis
+        val expiry = expiryMillis
         if (expiry <= 0) return
         expiryTask = scheduler.schedule(expiry) {
             expiryTask = null
@@ -247,9 +256,10 @@ internal class AdSlot<H : Any>(
         }
     }
 
+    /** The expiry timer stands still while the device sleeps, so the age is checked too. */
     private fun expireIfDue() {
         val ad = current ?: return
-        val expiry = config?.autoReload?.expiryMillis ?: defaultExpiryMillis
+        val expiry = expiryMillis
         if (expiry > 0 && scheduler.nowMillis() - ad.loadedAtMillis >= expiry) onExpired()
     }
 

@@ -5,6 +5,7 @@ import VungleAdsSDK.VungleInterstitialDelegateProtocol
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.Scheduler
 import io.github.saifullah.nurani.ads.core.AdError
+import io.github.saifullah.nurani.ads.core.topViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSError
 import platform.UIKit.UIViewController
@@ -21,7 +22,7 @@ class VungleInterstitialAd(
     private var mInterstitialAd: VungleInterstitial? = null
     private var adDelegate: NSObject? = null
 
-    override val isAdAvailable: Boolean get() = mInterstitialAd?.canPlayAd() ?: false
+    override val isAdAvailable: Boolean get() = !adStateManager.isInUse && mInterstitialAd?.canPlayAd() == true
 
     override fun loadAd() {
         if (isAdAvailable) return
@@ -38,12 +39,10 @@ class VungleInterstitialAd(
             adLoadListener?.onAdFailedToLoad(adError)
             return
         }
-        if (adConfig?.isTestModeEnabled != true) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId.isNotEmpty()) { "placementId must not be empty." }
-        }
-        val finalPlacementId = if (adConfig?.isTestModeEnabled == true) TEST_AD_UNIT_ID else placementId
-        mInterstitialAd = VungleInterstitial(placementId = finalPlacementId)
+        checkNotNull(placementId) { "placementId must be set." }
+        require(placementId.isNotEmpty()) { "placementId must not be empty." }
+        if (adConfig?.isTestModeEnabled == true) noteVungleTestMode()
+        mInterstitialAd = VungleInterstitial(placementId = placementId)
         val delegate = object : NSObject(), VungleInterstitialDelegateProtocol {
             override fun interstitialAdDidLoad(interstitial: VungleInterstitial) {
                 adStateManager.onAdLoaded()
@@ -100,12 +99,13 @@ class VungleInterstitialAd(
 
     override fun showAd(owner: UIViewController) {
         if (isAdAvailable) {
+            adStateManager.onAdShowing()
             mInterstitialAd?.presentWith(owner)
         }
     }
 
     override fun tryShowAd(): Boolean {
-        val root = platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
+        val root = topViewController()
         if (root != null && isAdAvailable) {
             showAd(root)
             return true
@@ -123,7 +123,6 @@ class VungleInterstitialAd(
             return VungleInterstitialAd(placementId, null, adConfig)
         }
 
-        const val TEST_AD_UNIT_ID: String = "I1-8348515"
         const val TAG: String = "VungleInterstitialAd"
     }
 }

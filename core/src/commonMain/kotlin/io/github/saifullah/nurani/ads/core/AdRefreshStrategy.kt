@@ -49,7 +49,7 @@ class PeriodicRefreshBuilder internal constructor() {
     /**
      * Refresh interval in milliseconds.
      *
-     * Default: 30 seconds
+     * Default: 3 minutes
      */
     var intervalMillis: Long = AdRefreshStrategy.DEFAULT_INTERVAL_MS
 

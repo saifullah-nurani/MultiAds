@@ -2,6 +2,7 @@
 
 package io.github.saifullah.nurani.ads.pangle
 
+import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AdContentCallback
 import io.github.saifullah.nurani.ads.core.AdFailedRetryRule
 import io.github.saifullah.nurani.ads.core.AdLoadCallback
@@ -13,7 +14,6 @@ import io.github.saifullah.nurani.ads.core.IosAppOpenAutoShowHandle
 import io.github.saifullah.nurani.ads.core.adConfig
 import io.github.saifullah.nurani.ads.core.bindToIosAppOpenAutoShow
 import io.github.saifullah.nurani.ads.pangle.compose.PangleAdProperties
-import io.github.saifullah.nurani.ads.pangle.compose.PangleDefault
 
 class PangleNativeAppOpenHandle internal constructor(
     val ad: PangleAppOpenAd,
@@ -39,9 +39,9 @@ object PangleNativeAppOpen {
         immersiveModeEnabled: Boolean = true,
         testModeEnabled: Boolean = false,
         tag: String? = null,
-        adFailedAdRetryRule: AdFailedRetryRule = PangleDefault.DefaultAdFailedRetryRule,
-        adRefreshStrategy: AdRefreshStrategy = PangleDefault.DefaultAdRefreshStrategy,
-        adReloadPolicies: Set<AdReloadPolicy> = PangleDefault.DefaultAdReloadPolicy,
+        adFailedAdRetryRule: AdFailedRetryRule = AdConfig.appOpenDefault.adFailedRetryRule,
+        adRefreshStrategy: AdRefreshStrategy = AdConfig.appOpenDefault.adRefreshStrategy,
+        adReloadPolicies: Set<AdReloadPolicy> = AdConfig.appOpenDefault.adReloadPolicies,
         adLogger: AdLogger? = null,
         adLoadCallback: AdLoadCallback? = null,
         adContentCallback: AdContentCallback? = null,
@@ -62,8 +62,11 @@ object PangleNativeAppOpen {
         ad.isImmersiveModeEnabled = immersiveModeEnabled
         ad.setAdLoadCallback(adLoadCallback)
         ad.setAdContentCallback(adContentCallback)
-        if (initialLoad) ad.loadAd()
-        return PangleNativeAppOpenHandle(ad, ad.bindToIosAppOpenAutoShow(configure))
+        val handle = ad.bindToIosAppOpenAutoShow(initialLoad) {
+            this.adLogger = adLogger
+            configure()
+        }
+        return PangleNativeAppOpenHandle(ad, handle)
     }
 
     fun register(
@@ -71,9 +74,9 @@ object PangleNativeAppOpen {
         initialLoad: Boolean = true,
         immersiveModeEnabled: Boolean = true,
         testModeEnabled: Boolean = false,
-        adFailedAdRetryRule: AdFailedRetryRule = PangleDefault.DefaultAdFailedRetryRule,
-        adRefreshStrategy: AdRefreshStrategy = PangleDefault.DefaultAdRefreshStrategy,
-        adReloadPolicies: Set<AdReloadPolicy> = PangleDefault.DefaultAdReloadPolicy,
+        adFailedAdRetryRule: AdFailedRetryRule = AdConfig.appOpenDefault.adFailedRetryRule,
+        adRefreshStrategy: AdRefreshStrategy = AdConfig.appOpenDefault.adRefreshStrategy,
+        adReloadPolicies: Set<AdReloadPolicy> = AdConfig.appOpenDefault.adReloadPolicies,
         adLogger: AdLogger? = null,
         adLoadCallback: AdLoadCallback? = null,
         adContentCallback: AdContentCallback? = null,

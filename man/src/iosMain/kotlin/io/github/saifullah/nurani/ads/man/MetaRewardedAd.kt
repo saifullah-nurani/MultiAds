@@ -5,6 +5,7 @@ import FBAudienceNetwork.FBRewardedVideoAdDelegateProtocol
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AdError
 import io.github.saifullah.nurani.ads.core.Scheduler
+import io.github.saifullah.nurani.ads.core.topViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSError
 import platform.UIKit.UIViewController
@@ -22,7 +23,7 @@ class MetaRewardedAd(
     private var adDelegate: NSObject? = null
     private var isShowingAd = false
 
-    override val isAdAvailable: Boolean get() = mRewardedAd?.isAdValid() ?: false
+    override val isAdAvailable: Boolean get() = !isShowingAd && mRewardedAd?.isAdValid() == true
 
     override fun loadAd() {
         if (isAdAvailable) return
@@ -30,11 +31,7 @@ class MetaRewardedAd(
     }
 
     override fun onAdLoad() {
-        if (adConfig?.isTestModeEnabled != true) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId.isNotEmpty()) { "placementId must not be empty." }
-        }
-        val finalPlacementId = if (adConfig?.isTestModeEnabled == true) TEST_AD_UNIT_ID else placementId
+        val finalPlacementId = metaPlacement(placementId, META_TEST_VIDEO, adConfig?.isTestModeEnabled == true)
         mRewardedAd = FBRewardedVideoAd(placementID = finalPlacementId)
         val delegate = object : NSObject(), FBRewardedVideoAdDelegateProtocol {
             override fun rewardedVideoAdDidLoad(rewardedVideoAd: FBRewardedVideoAd) {
@@ -75,7 +72,6 @@ class MetaRewardedAd(
             }
             
             override fun rewardedVideoAdVideoComplete(rewardedVideoAd: FBRewardedVideoAd) {
-                println("MetaRewardedAd [iOS]: rewardedVideoAdVideoComplete delegate method called. userRewardedCallback is $userRewardedCallback")
                 userRewardedCallback?.invoke()
             }
         }
@@ -95,7 +91,7 @@ class MetaRewardedAd(
     }
 
     override fun showAd(onUserRewarded: () -> Unit) {
-        val root = platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
+        val root = topViewController()
         if (root != null && isAdAvailable) {
             showAd(root, onUserRewarded)
         }
@@ -105,12 +101,19 @@ class MetaRewardedAd(
         if (isAdAvailable) {
             userRewardedCallback = onUserRewarded
             isShowingAd = true
-            mRewardedAd?.showAdFromRootViewController(owner)
+            adStateManager.onAdShowing()
+            // isShowingAd is false again when Meta reported the problem itself.
+            if (mRewardedAd?.showAdFromRootViewController(owner) != true && isShowingAd) {
+                val error = AdError(-1, "Meta did not show the ad")
+                clean()
+                adStateManager.onAdFailedToShow(error)
+                adScreenContentCallback?.onAdFailedToShow(error)
+            }
         }
     }
 
     override fun tryShowAd(): Boolean {
-        val root = platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
+        val root = topViewController()
         if (root != null && isAdAvailable) {
             showAd(root, {})
             return true
@@ -128,7 +131,6 @@ class MetaRewardedAd(
             return MetaRewardedAd(placementId, null, adConfig)
         }
 
-        const val TEST_AD_UNIT_ID: String = "VID_HD_9_16_39S_APP_INSTALL#YOUR_PLACEMENT_ID"
         const val TAG: String = "MetaRewardedAd"
     }
 }

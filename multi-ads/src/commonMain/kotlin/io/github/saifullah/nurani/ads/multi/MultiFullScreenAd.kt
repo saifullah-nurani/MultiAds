@@ -13,6 +13,7 @@ import io.github.saifullah.nurani.ads.multi.models.AdNetworkConfig
 import io.github.saifullah.nurani.ads.multi.models.MultiAdContentCallback
 import io.github.saifullah.nurani.ads.multi.models.MultiAdLoadCallback
 import io.github.saifullah.nurani.ads.multi.models.WaterfallConfig
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * A full-screen ad filled from a waterfall of networks.
@@ -177,7 +178,7 @@ class MultiAppOpenAd(context: PlatformContext) :
 
     init {
         // Returning from another full-screen ad must not pop an app open ad on top of it.
-        controller.busyWindowMillis = 2_000
+        controller.pauseAfterAd = 2.seconds
     }
 
     override fun showAd(activity: PlatformActivity) = super.showAd(activity)

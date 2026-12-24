@@ -259,7 +259,7 @@ internal class WaterfallRun<H : Any>(
         const val ERROR_UNAVAILABLE = -101
         const val ERROR_TIMEOUT = -102
         const val ERROR_NO_FILL = -103
-        private const val READY_POLL_MILLIS = 500L
+        private const val READY_POLL_MILLIS = 100L
         private const val DEFAULT_READY_WAIT_MILLIS = 10_000L
     }
 }

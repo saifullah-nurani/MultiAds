@@ -8,6 +8,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.appopen.AppOpenAd as GmsAppOpenAd
+import io.github.saifullah.nurani.ads.core.APP_OPEN_AD_LIFETIME_MILLIS
 import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AppOpenAd
 import io.github.saifullah.nurani.ads.core.Scheduler
@@ -19,8 +20,9 @@ class AdmobAppOpenAd(
     adConfig: AdConfig?,
     adRequest: AdRequest?,
     handler: Handler?
-) : FullScreenAdState(context, Scheduler(handler), adConfig, TAG), AppOpenAd {
+) : FullScreenAdState(context, Scheduler(handler), adConfig ?: AdConfig.appOpenDefault, TAG), AppOpenAd {
     private var mAppOpenAd: GmsAppOpenAd? = null
+    private var startingAd: GmsAppOpenAd? = null
     private val adUnitId: String = if (this.adConfig.isTestModeEnabled) TEST_AD_UNIT_ID else adUnitId
     private val adRequest: AdRequest = adRequest ?: AdRequest.Builder().build()
 
@@ -41,38 +43,42 @@ class AdmobAppOpenAd(
         }
     }
 
-    override val isAdAvailable: Boolean get() = mAppOpenAd != null
+    override val isAdAvailable: Boolean
+        get() = mAppOpenAd != null && !adStateManager.isAdOlderThan(APP_OPEN_AD_LIFETIME_MILLIS)
 
     override fun loadAd() {
-        if (mAppOpenAd != null) return
+        if (isAdAvailable) return
         reloadAd()
     }
 
-    override fun onAdLoad() {
-        GmsAppOpenAd.load(
-            context,
-            adUnitId,
-            adRequest,
-            appOpenAdLoadCallback
-        )
+    override fun onAdLoad() = AdmobAds.whenReady {
+        if (isAdLoading) GmsAppOpenAd.load(context, adUnitId, adRequest, appOpenAdLoadCallback)
     }
 
     override fun clean() {
         mAppOpenAd = null
+        startingAd = null
     }
 
     override fun showAd(owner: Activity) {
-        if (isAdAvailable) {
-            mAppOpenAd!!.fullScreenContentCallback = FullScreenContentCallback(adStateManager, adScreenContentCallback, ::clean)
-            mAppOpenAd!!.show(owner)
+        val ad = mAppOpenAd?.takeIf { isAdAvailable } ?: return
+        // An ad can be shown once, so a double tap finds nothing to show.
+        mAppOpenAd = null
+        ad.fullScreenContentCallback = FullScreenContentCallback(adStateManager, adScreenContentCallback)
+        ad.setImmersiveMode(isImmersiveModeEnabled)
+        startingAd = ad
+        whenInFront(owner) {
+            if (startingAd !== ad) return@whenInFront // destroyed in the meantime
+            startingAd = null
+            ad.show(owner)
         }
     }
 
     @Throws(IllegalStateException::class)
     fun showAdOrThrow() {
         val activity = findActivity(context)
-        checkNotNull(activity) { "$TAG: Context is not an Activity." }
-        check(isAdAvailable) { "$TAG: is not loaded." }
+        checkNotNull(activity) { "The context is not an Activity" }
+        check(isAdAvailable) { "No ad is loaded" }
         showAd(activity)
     }
 
@@ -81,7 +87,7 @@ class AdmobAppOpenAd(
             showAdOrThrow()
             true
         } catch (e: IllegalStateException) {
-            adLogger?.e(e.message)
+            log.e("not shown: ${e.message}")
             false
         }
     }

@@ -1,9 +1,9 @@
 package io.github.saifullah.nurani.ads.multi.internal
 
 import io.github.saifullah.nurani.ads.core.AdError
+import io.github.saifullah.nurani.ads.core.AdLog
 import io.github.saifullah.nurani.ads.core.AdLogger
 import io.github.saifullah.nurani.ads.core.BannerAdListener
-import io.github.saifullah.nurani.ads.core.utils.DefaultAdLogger
 import io.github.saifullah.nurani.ads.multi.models.AdNetworkConfig
 import io.github.saifullah.nurani.ads.multi.models.MultiAdListener
 import io.github.saifullah.nurani.ads.multi.models.WaterfallConfig
@@ -32,8 +32,12 @@ internal class BannerCore<V : Any>(
     var adListener: BannerAdListener? = null
     var multiAdListener: MultiAdListener? = null
     var adLogger: AdLogger? = null
-    private val logger: AdLogger get() = adLogger ?: defaultLogger
-    private val defaultLogger by lazy { DefaultAdLogger("MultiBanner") }
+    var tag: String? = null
+    private val name get() = tag ?: "MultiBannerAd"
+    private val log get() = AdLog(name, adLogger)
+
+    /** For the banners of the networks. */
+    val networkLogger: AdLogger get() = networkLogger(name, adLogger)
 
     private var attached = false
     private var resumed = true
@@ -45,7 +49,7 @@ internal class BannerCore<V : Any>(
 
         override fun load(network: AdNetworkConfig, onLoaded: () -> Unit, onFailed: (AdError?) -> Unit): V? {
             if (!isNetworkReady(network.network)) {
-                logger.d("MultiBanner: skip ${network.network} (SDK not initialized)")
+                log.d("skipped ${network.network}, its SDK is not initialized")
                 return null
             }
             lateinit var view: V
@@ -96,7 +100,6 @@ internal class BannerCore<V : Any>(
             )
             view = platform.create(network, listener) ?: return null
             loadingViews += view
-            logger.d("MultiBanner: request ${network.network}")
             try {
                 platform.load(view)
             } catch (error: Throwable) {
@@ -116,7 +119,7 @@ internal class BannerCore<V : Any>(
 
     val slot: AdSlot<V> = AdSlot(loader, scheduler, defaultExpiryMillis = 0, events = object : SlotEvents<V> {
         override fun onNetworkFailed(network: AdNetworkConfig, error: AdError?) {
-            logger.d("MultiBanner: ${network.network} failed: ${error?.message}")
+            log.d("${network.network} failed: ${error?.message}")
             multiAdListener?.onAdFailedToLoad(network, error)
         }
 
@@ -124,13 +127,13 @@ internal class BannerCore<V : Any>(
             loadingViews -= ad.handle
             platform.reveal(ad.handle)
             if (!active) platform.pause(ad.handle)
-            logger.d("MultiBanner: showing ${ad.network.network}")
+            log.d("showing ${ad.network.network}")
             multiAdListener?.onAdLoaded(ad.network)
             adListener?.onAdLoaded()
         }
 
         override fun onFailed(error: AdError?) {
-            logger.e("MultiBanner: waterfall failed: ${error?.message}")
+            log.e("no network had an ad: ${error?.message}")
             adListener?.onAdFailedToLoad(error)
         }
 

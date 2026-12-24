@@ -11,6 +11,7 @@ internal class FakeScheduler : TaskScheduler {
     }
 
     private var now = 0L
+    private var asleep = 0L
     private var seq = 0L
     private val tasks = mutableListOf<Task>()
 
@@ -20,7 +21,12 @@ internal class FakeScheduler : TaskScheduler {
         return Cancellable { t.cancelled = true }
     }
 
-    override fun nowMillis(): Long = now
+    override fun nowMillis(): Long = now + asleep
+
+    /** Time passes but no timer runs, like on a sleeping device. */
+    fun sleep(millis: Long) {
+        asleep += millis
+    }
 
     fun runPending() = advanceBy(0)
 

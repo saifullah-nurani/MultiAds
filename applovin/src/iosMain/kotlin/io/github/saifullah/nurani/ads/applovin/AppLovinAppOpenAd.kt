@@ -17,13 +17,13 @@ class AppLovinAppOpenAd(
     adUnitId: String,
     uIViewController: UIViewController?,
     adConfig: AdConfig?
-) : FullScreenAdState(uIViewController, Scheduler(), adConfig, TAG), AppOpenAd {
+) : FullScreenAdState(uIViewController, Scheduler(), adConfig ?: AdConfig.appOpenDefault, TAG), AppOpenAd {
 
     private val adUnitId: String = adUnitId
     private var mAppOpenAd: MAAppOpenAd? = null
     private var adDelegate: NSObject? = null
 
-    override val isAdAvailable: Boolean get() = mAppOpenAd?.isReady() ?: false
+    override val isAdAvailable: Boolean get() = !adStateManager.isInUse && mAppOpenAd?.isReady() == true
 
     override fun loadAd() {
         if (isAdAvailable) return
@@ -31,11 +31,9 @@ class AppLovinAppOpenAd(
     }
 
     override fun onAdLoad() {
-        if (adConfig?.isTestModeEnabled != true) {
-            require(adUnitId.isNotEmpty()) { "$TAG: adUnitId must not be empty." }
-        }
-        val finalAdUnitId = if (adConfig?.isTestModeEnabled == true) TEST_AD_UNIT_ID else adUnitId
-        mAppOpenAd = MAAppOpenAd(finalAdUnitId)
+        require(adUnitId.isNotEmpty()) { "$TAG: adUnitId must not be empty." }
+        if (adConfig?.isTestModeEnabled == true) noteAppLovinTestMode()
+        mAppOpenAd = MAAppOpenAd(adUnitId)
         val delegate = object : NSObject(), MAAdDelegateProtocol {
             override fun didLoadAd(ad: MAAd) {
                 adStateManager.onAdLoaded()
@@ -45,7 +43,7 @@ class AppLovinAppOpenAd(
             override fun didFailToLoadAdForAdUnitIdentifier(adUnitIdentifier: String, withError: MAError) {
                 adStateManager.onAdFailedToLoad(AdError(0, withError.toString()))
                 adLoadListener?.onAdFailedToLoad(AdError(0, withError.toString()))
-            if (!adStateManager.shouldPreserveOnFailure) {
+                if (!adStateManager.shouldPreserveOnFailure) {
                     mAppOpenAd = null
                 }
             }
@@ -86,12 +84,14 @@ class AppLovinAppOpenAd(
 
     override fun showAd(owner: UIViewController) {
         if (isAdAvailable) {
+            adStateManager.onAdShowing()
             mAppOpenAd?.showAdForPlacement(null)
         }
     }
 
     override fun tryShowAd(): Boolean {
         if (isAdAvailable) {
+            adStateManager.onAdShowing()
             mAppOpenAd?.showAdForPlacement(null)
             return true
         }
@@ -108,7 +108,6 @@ class AppLovinAppOpenAd(
             return AppLovinAppOpenAd(adUnitId, null, adConfig)
         }
 
-        const val TEST_AD_UNIT_ID: String = "YOUR_MAX_TEST_AD_UNIT_ID"
         const val TAG: String = "AppLovinAppOpenAd"
     }
 }

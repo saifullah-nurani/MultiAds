@@ -1,19 +1,17 @@
 package io.github.saifullah.nurani.ads.multi.compose
 
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.currentCompositeKeyHash
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.saifullah.nurani.ads.core.AdLogger
 import io.github.saifullah.nurani.ads.core.AdSize
 import io.github.saifullah.nurani.ads.core.BannerAd
 import io.github.saifullah.nurani.ads.core.BannerAdListener
+import io.github.saifullah.nurani.ads.core.bannerSlot
 import io.github.saifullah.nurani.ads.core.rememberBannerHeightController
 import io.github.saifullah.nurani.ads.multi.MultiBannerUIView
 import io.github.saifullah.nurani.ads.multi.internal.rememberRetainedBanner
@@ -69,9 +67,9 @@ actual fun MultiBannerAd(
     val storeKey = key ?: positionKey
     val view = rememberRetainedBanner(banners, storeKey, host = null, create = { MultiBannerUIView() }, destroy = { it.destroy() })
 
-    val heightDp = config.adSize.getSize().height
+    val size = config.adSize.getSize()
     val heightController = rememberBannerHeightController(
-        initialHeight = heightDp,
+        initialHeight = size.height,
         expandWhenReady = config.expandWhenReady,
         animateExpansion = config.animateExpansion
     )
@@ -81,7 +79,7 @@ actual fun MultiBannerAd(
             onAdShowed = { config.adListener?.onAdShowed() },
             onAdDismissed = { config.adListener?.onAdDismissed() },
             onAdLoaded = {
-                heightController.onAdLoaded(heightDp)
+                heightController.onAdLoaded(size.width, size.height)
                 config.adListener?.onAdLoaded()
             },
             onAdClicked = { config.adListener?.onAdClicked() },
@@ -110,7 +108,8 @@ actual fun MultiBannerAd(
     DisposableEffect(view) {
         applyConfig()
         // A retained banner may already be loaded; its load callback will not fire again.
-        if (view.isAdAvailable) heightController.onAdLoaded(heightDp)
+        if (view.isAdAvailable) heightController.onAdLoaded(size.width, size.height)
+        else heightController.onAdHidden()
         // Once per node: no-op when a banner is shown, loading or waiting to retry.
         view.loadAd()
         onDispose { }
@@ -121,14 +120,8 @@ actual fun MultiBannerAd(
         onStopOrDispose { view.pause() }
     }
 
-    val modifier = if (heightDp > 0) {
-        Modifier.fillMaxWidth().height(heightController.animatedHeight())
-    } else {
-        Modifier.fillMaxWidth()
-    }
-
     UIKitView(
-        modifier = modifier,
+        modifier = heightController.bannerSlot(),
         factory = {
             // A container per node: the retained banner moves between containers, and a late
             // release of an old node can only detach the banner from its own container.

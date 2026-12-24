@@ -1,31 +1,34 @@
 package io.github.saifullah.nurani.ads.core
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.app.ActivityManager.RunningAppProcessInfo
 import android.app.Application
 import android.os.Bundle
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
- * Observes Activity and Fragment lifecycle events and shows the [AppOpenAd] when a rule matches,
- * but only once per app foreground (cold start or return from background). Returning from another
- * in-app screen, a permission dialog or a full-screen ad does not count, and ad SDK activities
- * never trigger a show.
+ * Shows the bound [AppOpenAd] when the app comes to the foreground and a screen matches a rule.
+ * Moving between the app's own screens, a rotation, a permission dialog or a closing ad never
+ * counts as coming to the foreground.
  */
 object AppOpenAdLifecycleManager {
-    private var isInitialized = false
-    private var startedActivities = 0
-    // Set when the app comes to the foreground; consumed by the first matching rule.
-    private var foregroundPending = false
-    // The last started activity stopped only to be recreated (rotation, theme, locale...).
-    private var changingConfiguration = false
+    private var application: Application? = null
+    private var autoShow: AppOpenAutoShow? = null
     private val activityRules = mutableListOf<ActivityTriggerRule>()
     private val fragmentRules = mutableListOf<FragmentTriggerRule>()
-    private var appOpenAd: AppOpenAd? = null
+
+    // The app's started activities. Binding can happen after some of them started, so every event
+    // adds its activity.
+    private val visible = mutableSetOf<Activity>()
+    // The last visible activity stopped only to be recreated (rotation, theme, locale...).
+    private var isRecreating = false
+    private val watchedForFragments = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
 
     class ActivityTriggerRule(
         val activityClass: Class<out Activity>,
@@ -43,84 +46,30 @@ object AppOpenAdLifecycleManager {
      * Initializes the manager with the application context and the App Open Ad instance.
      */
     fun init(application: Application, ad: AppOpenAd) {
-        if (isInitialized) {
-            appOpenAd = ad
-            return
-        }
-        isInitialized = true
-        appOpenAd = ad
+        watchActivities(application)
+        setAd(ad)
+    }
 
-        application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            // Rules are matched from these callbacks (not per-activity lifecycle observers), so an
-            // activity that was already created when init() ran is still covered.
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-                // Monitor fragments if it is a FragmentActivity (androidx)
-                (activity as? FragmentActivity)?.supportFragmentManager?.registerFragmentLifecycleCallbacks(
-                    object : FragmentManager.FragmentLifecycleCallbacks() {
-                        override fun onFragmentCreated(fm: FragmentManager, f: Fragment, savedInstanceState: Bundle?) {
-                            f.lifecycle.addObserver(object : LifecycleEventObserver {
-                                override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
-                                    handleFragmentLifecycleEvent(f, event)
-                                    if (event == Lifecycle.Event.ON_DESTROY) {
-                                        f.lifecycle.removeObserver(this)
-                                    }
-                                }
-                            })
-                        }
-                    },
-                    true // recursive, so we get nested fragments too
-                )
-                handleActivityLifecycleEvent(activity, Lifecycle.Event.ON_CREATE)
-            }
-
-            override fun onActivityStarted(activity: Activity) {
-                startedActivities++
-                if (startedActivities == 1) {
-                    if (changingConfiguration) {
-                        // Rotation or another configuration change: still the same foreground.
-                        changingConfiguration = false
-                    } else {
-                        foregroundPending = true
-                        appOpenAd?.onStart()
-                    }
-                }
-                handleActivityLifecycleEvent(activity, Lifecycle.Event.ON_START)
-            }
-
-            override fun onActivityResumed(activity: Activity) {
-                handleActivityLifecycleEvent(activity, Lifecycle.Event.ON_RESUME)
-            }
-
-            override fun onActivityPaused(activity: Activity) {
-                handleActivityLifecycleEvent(activity, Lifecycle.Event.ON_PAUSE)
-            }
-
-            override fun onActivityStopped(activity: Activity) {
-                startedActivities = (startedActivities - 1).coerceAtLeast(0)
-                if (startedActivities == 0) {
-                    if (activity.isChangingConfigurations) {
-                        changingConfiguration = true
-                    } else {
-                        foregroundPending = false
-                        appOpenAd?.onStop()
-                    }
-                }
-                handleActivityLifecycleEvent(activity, Lifecycle.Event.ON_STOP)
-            }
-
-            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-
-            override fun onActivityDestroyed(activity: Activity) {
-                handleActivityLifecycleEvent(activity, Lifecycle.Event.ON_DESTROY)
-            }
-        })
+    internal fun watchActivities(application: Application) {
+        if (this.application != null) return
+        this.application = application
+        application.registerActivityLifecycleCallbacks(activityCallbacks)
     }
 
     /**
-     * Sets or updates the App Open Ad instance.
+     * Sets or updates the App Open Ad instance. The previous one stops loading by itself.
      */
     fun setAd(ad: AppOpenAd) {
-        appOpenAd = ad
+        if (autoShow?.ad !== ad) setAd(ad, AndroidAppOpenAutoShowBuilder())
+    }
+
+    internal fun setAd(ad: AppOpenAd, options: AppOpenAutoShowBuilder) {
+        autoShow?.takeIf { it.ad !== ad }?.detach()
+        autoShow = AppOpenAutoShow(ad, options)
+    }
+
+    internal fun loadFirstAd() {
+        autoShow?.loadFirstAd(isAppOpen())
     }
 
     /**
@@ -153,23 +102,106 @@ object AppOpenAdLifecycleManager {
         fragmentRules.clear()
     }
 
-    private fun handleActivityLifecycleEvent(activity: Activity, event: Lifecycle.Event) {
-        val ad = appOpenAd ?: return
-        if (!foregroundPending || isAdSdkActivity(activity)) return
-        val matches = activityRules.any { rule ->
-            rule.activityClass.isInstance(activity) && rule.event == event && rule.condition(activity)
-        }
-        if (matches) showOrLoad(ad, activity)
+    /**
+     * Stops auto show and destroys the ad, for example after the user bought an ad-free version.
+     * Register again to start over.
+     */
+    fun dispose() {
+        application?.unregisterActivityLifecycleCallbacks(activityCallbacks)
+        application = null
+        visible.clear()
+        isRecreating = false
+        clearRules()
+        autoShow?.dispose()
+        autoShow = null
     }
 
-    private fun showOrLoad(ad: AppOpenAd, activity: Activity) {
-        foregroundPending = false
-        if (ad.isAdAvailable) {
-            ad.showAd(activity)
-        } else {
-            // Not ready: load for the next foreground instead of popping up late.
-            ad.loadAd()
+    private val activityCallbacks = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+            onActivityEvent(activity, Lifecycle.Event.ON_CREATE)
         }
+
+        override fun onActivityStarted(activity: Activity) {
+            val cameToForeground = visible.isEmpty() && !isRecreating
+            isRecreating = false
+            visible += activity
+            if (cameToForeground) autoShow?.onForeground()
+            onActivityEvent(activity, Lifecycle.Event.ON_START)
+        }
+
+        override fun onActivityResumed(activity: Activity) {
+            visible += activity
+            onActivityEvent(activity, Lifecycle.Event.ON_RESUME)
+        }
+
+        override fun onActivityPaused(activity: Activity) {
+            visible += activity
+            onActivityEvent(activity, Lifecycle.Event.ON_PAUSE)
+        }
+
+        override fun onActivityStopped(activity: Activity) {
+            if (visible.remove(activity) && visible.isEmpty()) {
+                if (activity.isChangingConfigurations) isRecreating = true else autoShow?.onBackground()
+            }
+            onActivityEvent(activity, Lifecycle.Event.ON_STOP)
+        }
+
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+
+        override fun onActivityDestroyed(activity: Activity) {
+            visible -= activity
+            onActivityEvent(activity, Lifecycle.Event.ON_DESTROY)
+        }
+    }
+
+    private fun onActivityEvent(activity: Activity, event: Lifecycle.Event) {
+        val autoShow = autoShow ?: return
+        if (isAdScreen(activity)) {
+            if (event == Lifecycle.Event.ON_START) autoShow.onAdScreen()
+            return
+        }
+        watchFragments(activity)
+        if (!autoShow.isWaiting) return
+        val matches = activityRules.any { rule ->
+            rule.event == event && rule.activityClass.isInstance(activity) && rule.condition(activity)
+        }
+        if (matches) autoShow.onMatch { autoShow.ad.showAd(activity) }
+    }
+
+    private fun watchFragments(activity: Activity) {
+        if (fragmentRules.isEmpty() || activity !is FragmentActivity) return
+        if (!watchedForFragments.add(activity)) return
+        // true: nested fragments too
+        activity.supportFragmentManager.registerFragmentLifecycleCallbacks(fragmentCallbacks, true)
+    }
+
+    private val fragmentCallbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
+        override fun onFragmentCreated(fm: FragmentManager, f: Fragment, savedInstanceState: Bundle?) =
+            onFragmentEvent(f, Lifecycle.Event.ON_CREATE)
+
+        override fun onFragmentStarted(fm: FragmentManager, f: Fragment) =
+            onFragmentEvent(f, Lifecycle.Event.ON_START)
+
+        override fun onFragmentResumed(fm: FragmentManager, f: Fragment) =
+            onFragmentEvent(f, Lifecycle.Event.ON_RESUME)
+
+        override fun onFragmentPaused(fm: FragmentManager, f: Fragment) =
+            onFragmentEvent(f, Lifecycle.Event.ON_PAUSE)
+
+        override fun onFragmentStopped(fm: FragmentManager, f: Fragment) =
+            onFragmentEvent(f, Lifecycle.Event.ON_STOP)
+
+        override fun onFragmentDestroyed(fm: FragmentManager, f: Fragment) =
+            onFragmentEvent(f, Lifecycle.Event.ON_DESTROY)
+    }
+
+    private fun onFragmentEvent(fragment: Fragment, event: Lifecycle.Event) {
+        val autoShow = autoShow?.takeIf { it.isWaiting } ?: return
+        val activity = fragment.activity?.takeUnless(::isAdScreen) ?: return
+        val matches = fragmentRules.any { rule ->
+            rule.event == event && rule.fragmentClass.isInstance(fragment) && rule.condition(fragment)
+        }
+        if (matches) autoShow.onMatch { autoShow.ad.showAd(activity) }
     }
 
     private val adSdkPackages = listOf(
@@ -178,20 +210,16 @@ object AppOpenAdLifecycleManager {
         "com.fyber.", "com.chartboost.", "com.mintegral.",
     )
 
-    private fun isAdSdkActivity(activity: Activity): Boolean {
+    private fun isAdScreen(activity: Activity): Boolean {
         val name = activity.javaClass.name
         return adSdkPackages.any { name.startsWith(it) }
     }
 
-    private fun handleFragmentLifecycleEvent(fragment: Fragment, event: Lifecycle.Event) {
-        val ad = appOpenAd ?: return
-        val matches = fragmentRules.any { rule ->
-            rule.fragmentClass.isInstance(fragment) && rule.event == event && rule.condition(fragment)
-        }
-        if (matches) {
-            val activity = fragment.activity ?: return
-            if (!foregroundPending || isAdSdkActivity(activity)) return
-            showOrLoad(ad, activity)
-        }
+    /** False when a push, a job or a broadcast started the process and no screen is on its way. */
+    private fun isAppOpen(): Boolean {
+        val process = RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(process)
+        return process.importance == RunningAppProcessInfo.IMPORTANCE_FOREGROUND ||
+            process.importance == RunningAppProcessInfo.IMPORTANCE_VISIBLE
     }
 }

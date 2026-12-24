@@ -4,13 +4,16 @@ import io.github.saifullah.nurani.ads.core.AdConfig
 import io.github.saifullah.nurani.ads.core.AdContentCallback
 import io.github.saifullah.nurani.ads.core.AdLifecycleObserver
 import io.github.saifullah.nurani.ads.core.AdLoadCallback
-import io.github.saifullah.nurani.ads.core.AdLogger
+import io.github.saifullah.nurani.ads.core.AdLog
 import io.github.saifullah.nurani.ads.core.AdState
 import io.github.saifullah.nurani.ads.core.AdStateManager
 import io.github.saifullah.nurani.ads.core.Scheduler
 import io.github.saifullah.nurani.ads.core.adConfig
 import io.github.saifullah.nurani.ads.core.compose.PlatformActivity
 import io.github.saifullah.nurani.ads.core.compose.PlatformContext
+
+/** InMobi ads expire after 55 minutes by default, but isReady() stays true and only show() fails. */
+internal const val AD_LIFETIME_MILLIS = 50 * 60_000L
 
 abstract class FullScreenAdState internal constructor(
     activity: PlatformActivity?,
@@ -24,7 +27,7 @@ abstract class FullScreenAdState internal constructor(
     protected val adConfig: AdConfig
     protected val scheduler: Scheduler
     protected val tag: String?
-    protected var adLogger: AdLogger? = null
+    protected val log: AdLog
     protected val adStateManager: AdStateManager
     protected var adLoadListener: AdLoadCallback? = null
     protected var adScreenContentCallback: AdContentCallback? = null
@@ -39,15 +42,16 @@ abstract class FullScreenAdState internal constructor(
         this.activity = activity
         this.adConfig = adConfig ?: adConfig()
         this.scheduler = scheduler
-        this.tag = tag
-        adLogger = this.adConfig.adLogger
+        this.tag = this.adConfig.tag ?: tag
+        log = AdLog(this.tag ?: "Ad", this.adConfig.adLogger)
         adStateManager = AdStateManager(
             reloadPolicies = this.adConfig.adReloadPolicies,
             failedAdRetryRule = this.adConfig.adFailedRetryRule,
             refreshStrategy = this.adConfig.adRefreshStrategy,
             logger = this.adConfig.adLogger,
             scheduler = scheduler,
-            tag = tag,
+            tag = this.tag,
+            isFullScreenAdReady = { isAdAvailable },
             onLoadAd = ::onAdLoad
         )
     }
@@ -97,5 +101,4 @@ abstract class FullScreenAdState internal constructor(
     override fun onStop() {
         adStateManager.onStop()
     }
-
 }

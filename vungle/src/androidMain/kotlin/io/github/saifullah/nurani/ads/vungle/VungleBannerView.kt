@@ -140,7 +140,7 @@ class VungleBannerView @JvmOverloads constructor(
 
     fun loadAd() {
         if (stateManager == null) {
-            stateManager = AdStateManager(reloadPolicies, retryRule, disable(), null, Scheduler(null), requestTag ?: TAG) {
+            stateManager = AdStateManager(reloadPolicies, retryRule, disable(), logger, Scheduler(null), requestTag ?: TAG) {
                 loadAdInternally(context)
             }
         }
@@ -161,22 +161,19 @@ class VungleBannerView @JvmOverloads constructor(
             }
             return
         }
-        if (!testMode) {
-            checkNotNull(placementId) { "placementId must be set." }
-            require(placementId!!.isNotEmpty()) { "placementId must not be empty." }
-        }
+        checkNotNull(placementId) { "placementId must be set." }
+        require(placementId!!.isNotEmpty()) { "placementId must not be empty." }
+        if (testMode) noteVungleTestMode()
         if (!keepAdSlot) {
             visibility = GONE
         }
         destroyAd(resetStateManager = false)
         currentSize = bannerAd?.getSize() ?: VungleAdSize.BANNER
 
-        val finalPlacementId = if (testMode) TEST_AD_UNIT_ID else placementId!!
-        vungleSDKBanner = VungleSDKBannerView(context, finalPlacementId, currentSize)
+        vungleSDKBanner = VungleSDKBannerView(context, placementId!!, currentSize)
         
         val adListenerWrapper = object : BaseAdListener, com.vungle.ads.BannerAdListener {
             override fun onAdLoaded(baseAd: BaseAd) {
-                log("Banner loaded")
                 stateManager?.onAdLoaded()
                 adListener?.onAdLoaded()
                 fadeIn()
@@ -185,7 +182,6 @@ class VungleBannerView @JvmOverloads constructor(
             override fun onAdStart(baseAd: BaseAd) {}
 
             override fun onAdFailedToLoad(baseAd: BaseAd, adError: VungleError) {
-                log("Load failed: ${adError.errorMessage}")
                 val adError = VungleUtils.adErrorFrom(adError)
                 stateManager?.onAdFailedToLoad(adError)
                 if (stateManager?.isRetryingAdFailedLoad != true) {
@@ -202,7 +198,6 @@ class VungleBannerView @JvmOverloads constructor(
             }
 
             override fun onAdClicked(baseAd: BaseAd) {
-                log("Ad clicked")
                 adListener?.onAdClicked()
                 stateManager?.onAdClicked()
             }
@@ -215,7 +210,6 @@ class VungleBannerView @JvmOverloads constructor(
             }
 
             override fun onAdImpression(baseAd: BaseAd) {
-                log("Ad Showed")
                 adListener?.onAdDisplayed()
                 stateManager?.onAdDisplayed()
             }
@@ -236,8 +230,6 @@ class VungleBannerView @JvmOverloads constructor(
 
         addView(vungleSDKBanner)
         vungleSDKBanner!!.load()
-
-        log("Loading banner...")
     }
 
     private fun fadeIn() {
@@ -262,12 +254,9 @@ class VungleBannerView @JvmOverloads constructor(
         }
     }
 
-    private fun log(msg: String?) {
-        logger?.d("$TAG : $msg")
-    }
-
     fun setAdLogger(logger: AdLogger?) {
         this.logger = logger
+        stateManager?.logger = logger
     }
 
     fun setPlacementId(id: String) {
@@ -326,7 +315,6 @@ class VungleBannerView @JvmOverloads constructor(
     }
 
     companion object {
-        const val TEST_AD_UNIT_ID: String = "B1-5606155"
         const val TAG: String = "VungleBannerView"
     }
 }

@@ -13,8 +13,7 @@ import io.github.saifullah.nurani.ads.core.compose.PlatformContext
 actual fun rememberAdmobAdsInit(androidAppId: String, iosAppId: String, context: PlatformContext): Boolean {
     var isInitialized by remember(context) { mutableStateOf(false) }
     LaunchedEffect(context) {
-        AdmobAds.init(context)
-        isInitialized = true
+        AdmobAds.init(context) { isInitialized = true }
     }
     return isInitialized
 }

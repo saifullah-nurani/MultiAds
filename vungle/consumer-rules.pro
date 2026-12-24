@@ -1,7 +1,6 @@
-# Vungle public API
--keep class io.github.saifullah.nurani.ads.vungle.** { *; }
--keep interface io.github.saifullah.nurani.ads.vungle.** { *; }
+# The library itself uses no reflection, and the Vungle SDK brings its own rules.
 
-# Vungle SDK
--keep class com.vungle.** { *; }
--dontwarn com.vungle.**
+# Optional parts of the OkHttp version that the SDK brings. Without this, R8 stops the build.
+-dontwarn org.bouncycastle.jsse.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
